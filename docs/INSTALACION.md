@@ -280,6 +280,38 @@ docker compose build --progress=plain backend
 La caché de pip se conserva entre intentos: **cada reintento avanza**, no empieza
 de cero.
 
+### Paso 2 bis — Si solo falla PyPI (npm y GitHub van bien)
+
+Ese patrón concreto apunta a **IPv6 sin ruta real**, muy común en LXC: pip
+intenta IPv6 primero y se queda esperando hasta agotar el timeout, mientras
+todo lo demás usa IPv4 y funciona.
+
+Comprobación rápida:
+
+```bash
+curl -6 -m 8 -sI https://pypi.org/simple/ | head -1   # ¿cuelga?
+curl -4 -m 8 -sI https://pypi.org/simple/ | head -1   # ¿responde?
+```
+
+Si el primero cuelga y el segundo responde, tienes la causa. Opciones:
+
+```bash
+# A) Desactivar IPv6 dentro del LXC
+sysctl -w net.ipv6.conf.all.disable_ipv6=1
+sysctl -w net.ipv6.conf.default.disable_ipv6=1
+# permanente: añádelo a /etc/sysctl.conf y `sysctl -p`
+
+# B) O fijar la preferencia de resolución de glibc
+echo 'precedence ::ffff:0:0/96 100' >> /etc/gai.conf
+```
+
+Después, reconstruye. También puedes comprobar la MTU:
+
+```bash
+ping -c1 -M do -s 1400 pypi.org      # si falla, tu MTU es menor
+ip link set eth0 mtu 1400            # ajuste temporal dentro del LXC
+```
+
 ### Paso 3 — Si sigue fallando, usar un mirror
 
 Añade a `.env`:

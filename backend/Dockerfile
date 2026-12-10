@@ -27,8 +27,11 @@ COPY requirements.txt .
 ARG PIP_INDEX_URL=https://pypi.org/simple
 ENV PIP_INDEX_URL=${PIP_INDEX_URL}
 # La caché de pip se mantiene entre builds: reconstruir es casi instantáneo.
+# --prefer-binary: usa ruedas ya compiladas, más rápido que compilar.
+# Si tu LXC tiene IPv6 sin ruta real, pip se cuelga esperando; usa
+# PIP_INDEX_URL con un mirror IPv4 o desactiva IPv6 en el contenedor.
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --timeout 120 --retries 10 -r requirements.txt
+    pip install --timeout 120 --retries 10 --prefer-binary -r requirements.txt
 
 COPY app ./app
 COPY docker-entrypoint.py /usr/local/bin/docker-entrypoint.py
