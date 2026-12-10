@@ -170,44 +170,101 @@ def preview_gbif(db: Session, gbif_key: str) -> dict:
 
 
 def preview_ebird(db: Session, species_code: str) -> dict:
+    """Vista previa a partir del código eBird (p. ej. "grnwoo").
+
+    `ebird_taxonomy` busca por nombre, así que un código no lo encontraría:
+    aquí se resuelve el código exacto en la lista de especies.
+    """
     if not external.ebird_enabled():
         raise external.SourceAvailable("ebird")
-    records = external.ebird_taxonomy(db, species_code, limit=1)
-    if not records:
-        raise external.ExternalError("ebird", "código de especie no encontrado")
-    rec = records[0]
+    payload = external.fetch_json(
+        db,
+        "ebird",
+        f"{settings.ebird_api_url}/ref/taxonomy/ebird",
+        {"fmt": "json", "locale": "es", "species": "all"},
+        headers={"X-eBirdApiToken": settings.ebird_api_key or ""},
+    )
+    rec = next(
+        (sp for sp in payload or [] if sp.get("speciesCode") == species_code),
+        None,
+    )
+    if rec is None:
+        raise external.ExternalError("ebird", f"código de especie «{species_code}» no encontrado")
+
+    try:
+        names_en = external.ebird_common_names(db, "en")
+    except (external.ExternalError, external.SourceAvailable):
+        names_en = {}
+
     fields = {
-        "scientific_name": rec.get("scientific_name"),
-        "name_es": rec.get("name_es"),
-        "name_en": rec.get("name_en"),
-        "family_name": rec.get("family"),
+        "scientific_name": rec.get("sciName"),
+        "name_es": rec.get("comName"),
+        "name_en": names_en.get(species_code),
+        "family_name": rec.get("familyComName") or rec.get("familySciName"),
         "order_name": rec.get("order"),
         "class_name": "Aves",
         "rank": "SPECIES",
     }
+    url = f"https://ebird.org/species/{species_code}"
+
+    # eBird no aporta textos: la descripción (secundaria) se pide a Wikipedia.
+    warnings = ["eBird aporta taxonomía y nombres; la descripción se toma de Wikipedia (CC BY-SA)."]
+    wiki = None
+    if settings.enable_external_lookup:
+        for title in (rec.get("sciName"), rec.get("comName")):
+            if not title:
+                continue
+            try:
+                wiki = external.wikipedia_summary(db, "es", title, raise_on_error=True)
+            except external.ExternalError as exc:
+                warnings.append(
+                    "No se pudo consultar Wikipedia ("
+                    + exc.message
+                    + "): escribe la descripción a mano tras importar."
+                )
+                break
+            if wiki and wiki.get("text"):
+                break
+        if wiki and wiki.get("text"):
+            fields["description"] = wiki["text"].strip()
+        else:
+            warnings.append("Wikipedia no tiene artículo introductorio: la descripción queda vacía.")
+
+    # Procedencia: cada campo de su fuente real (nunca se atribuye a eBird lo que
+    # viene de Wikipedia).
     field_sources = [
         {
             "field_name": k,
             "source": "ebird",
-            "source_url": rec.get("url"),
+            "source_url": url,
             "license": external.EBIRD_LICENSE,
             "fetched_at": datetime.now(timezone.utc),
             "is_manual": False,
         }
         for k, v in fields.items()
-        if v not in (None, "")
+        if k != "description" and v not in (None, "")
     ]
+    if fields.get("description"):
+        field_sources.append(
+            {
+                "field_name": "description",
+                "source": "wikipedia",
+                "source_url": (wiki or {}).get("url"),
+                "license": "CC BY-SA 4.0",
+                "fetched_at": datetime.now(timezone.utc),
+                "is_manual": False,
+            }
+        )
+
     return {
         "source": "ebird",
         "external_id": species_code,
         "fields": {k: v for k, v in fields.items() if v not in (None, "")},
         "field_sources": field_sources,
-        "warnings": ["eBird aporta taxonomía y nombres; la descripción debe importarse de GBIF/Wikipedia."],
-        "missing": ["description"],
+        "warnings": warnings,
+        "missing": [f for f in ("description", "name_en") if not fields.get(f)],
         "scientific_name": fields.get("scientific_name"),
-        "external_ids": [
-            {"source": "ebird", "external_id": species_code, "url": rec.get("url")}
-        ],
+        "external_ids": [{"source": "ebird", "external_id": species_code, "url": url}],
     }
 
 

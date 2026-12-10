@@ -42,7 +42,9 @@ def _cache_key(source: str, url: str, params: dict | None) -> str:
     return f"{source}:{hashlib.sha256(raw.encode()).hexdigest()[:32]}"
 
 
-def cache_get(db: Session, source: str, url: str, params: dict | None, *, allow_expired=False):
+def cache_get(db: Session | None, source: str, url: str, params: dict | None, *, allow_expired=False):
+    if db is None:  # comprobaciones de salud: sin sesión, sin caché
+        return None
     key = _cache_key(source, url, params)
     row = db.get(ExternalCache, key)
     if not row:
@@ -53,7 +55,16 @@ def cache_get(db: Session, source: str, url: str, params: dict | None, *, allow_
     return row.payload
 
 
-def cache_put(db: Session, source: str, url: str, params: dict | None, payload: Any, hours: int | None = None):
+def cache_put(
+    db: Session | None,
+    source: str,
+    url: str,
+    params: dict | None,
+    payload: Any,
+    hours: int | None = None,
+):
+    if db is None:
+        return None
     key = _cache_key(source, url, params)
     expires = datetime.now(timezone.utc) + timedelta(hours=hours or settings.external_cache_hours)
     row = db.get(ExternalCache, key)
@@ -77,7 +88,7 @@ def _client() -> httpx.Client:
 
 
 def fetch_json(
-    db: Session,
+    db: Session | None,
     source: str,
     url: str,
     params: dict | None = None,
@@ -281,6 +292,46 @@ def ebird_enabled() -> bool:
     return bool(settings.ebird_api_key)
 
 
+def ebird_taxonomy_failure(db: Session | None = None) -> str | None:
+    """Prueba la clave de eBird. Devuelve None si funciona o el motivo del fallo."""
+    if not ebird_enabled():
+        return "No hay clave configurada (EBIRD_API_KEY vacía)."
+    try:
+        with _client() as client:
+            resp = client.get(
+                f"{settings.ebird_api_url}/ref/taxonomy/languages",
+                headers={"X-eBirdApiToken": settings.ebird_api_key or ""},
+            )
+    except httpx.HTTPError:
+        return "No se pudo conectar con api.ebird.org (sin salida a Internet o DNS)."
+    if resp.status_code in (401, 403):
+        return f"eBird rechazó la clave (HTTP {resp.status_code}). ¿Está copiada completa?"
+    if resp.status_code == 404:
+        # Endpoint distinto según versión de la API: la clave sí es aceptada.
+        return None
+    if resp.status_code != 200:
+        return f"eBird respondió HTTP {resp.status_code}."
+    return None
+
+
+def ebird_common_names(db: Session, locale: str) -> dict[str, str]:
+    """speciesCode → nombre común en el idioma pedido ("es", "en")."""
+    if not ebird_enabled():
+        raise SourceAvailable("ebird")
+    payload = fetch_json(
+        db,
+        "ebird",
+        f"{settings.ebird_api_url}/ref/taxonomy/ebird",
+        {"fmt": "json", "locale": locale, "species": "all"},
+        headers={"X-eBirdApiToken": settings.ebird_api_key or ""},
+    )
+    return {
+        sp.get("speciesCode"): sp.get("comName")
+        for sp in payload or []
+        if sp.get("speciesCode") and sp.get("comName")
+    }
+
+
 def ebird_taxonomy(db: Session, query: str, limit: int = 8) -> list[dict]:
     """Busca en la taxonomía eBird (requiere EBIRD_API_KEY)."""
     if not ebird_enabled():
@@ -293,28 +344,32 @@ def ebird_taxonomy(db: Session, query: str, limit: int = 8) -> list[dict]:
         headers={"X-eBirdApiToken": settings.ebird_api_key or ""},
     )
     q = query.strip().lower()
+    matched = [sp for sp in payload or [] if q in (sp.get("sciName") or "").lower() or q in (sp.get("comName") or "").lower()][:limit]
+    # El endpoint devuelve UN idioma: sin esta segunda consulta, name_en acabaría
+    # conteniendo el nombre en español.
+    names_en: dict[str, str] = {}
+    if matched:
+        try:
+            names_en = ebird_common_names(db, "en")
+        except ExternalError:
+            names_en = {}
     out = []
-    for sp in payload or []:
-        sci = (sp.get("sciName") or "").lower()
-        com = (sp.get("comName") or "").lower()
-        if q in sci or q in com:
-            out.append(
-                {
-                    "source": "ebird",
-                    "external_id": sp.get("speciesCode"),
-                    "scientific_name": sp.get("sciName"),
-                    "name_es": sp.get("comName"),
-                    "name_en": sp.get("comName"),
-                    "family": sp.get("familyComName") or sp.get("familySciName"),
-                    "order": sp.get("order"),
-                    "taxon_order": sp.get("taxonOrder"),
-                    "url": f"https://ebird.org/species/{sp.get('speciesCode')}",
-                    "license": EBIRD_LICENSE,
-                    "category": sp.get("category"),
-                }
-            )
-        if len(out) >= limit:
-            break
+    for sp in matched:
+        out.append(
+            {
+                "source": "ebird",
+                "external_id": sp.get("speciesCode"),
+                "scientific_name": sp.get("sciName"),
+                "name_es": sp.get("comName"),
+                "name_en": names_en.get(sp.get("speciesCode")),
+                "family": sp.get("familyComName") or sp.get("familySciName"),
+                "order": sp.get("order"),
+                "taxon_order": sp.get("taxonOrder"),
+                "url": f"https://ebird.org/species/{sp.get('speciesCode')}",
+                "license": EBIRD_LICENSE,
+                "category": sp.get("category"),
+            }
+        )
     return out
 
 

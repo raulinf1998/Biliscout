@@ -12,7 +12,10 @@ import { Notice, Modal, Field, Spinner } from "../components/ui";
 interface SettingsPayload {
   app: { name: string; version: string };
   region: { region: string; country: string; lat: number; lon: number };
-  integrations: { external_lookup: boolean; ebird_configured: boolean; gbif: boolean; wikipedia: boolean; iucn: boolean };
+  integrations: {
+    external_lookup: boolean; ebird_configured: boolean; ebird_key_hint: string | null;
+    gbif: boolean; wikipedia: boolean; iucn: boolean;
+  };
   api_protected: boolean;
   sources: {
     slug: string; name: string; homepage: string | null; license: string | null;
@@ -29,6 +32,20 @@ export function SettingsPage() {
   const [showToken, setShowToken] = useState(false);
   const [token, setToken] = useState(localStorage.getItem("biliscout.apiToken") ?? "");
   const [cleared, setCleared] = useState(false);
+  const [checks, setChecks] = useState<Record<string, { ok: boolean; message: string | null; loading: boolean }>>({});
+
+  const check = async (source: "ebird" | "gbif" | "wikipedia") => {
+    setChecks((c) => ({ ...c, [source]: { ok: false, message: null, loading: true } }));
+    try {
+      const res = await api.post<{ ok: boolean; message: string | null }>(`/api/settings/check/${source}`);
+      setChecks((c) => ({ ...c, [source]: { ok: res.ok, message: res.message, loading: false } }));
+    } catch (e) {
+      setChecks((c) => ({
+        ...c,
+        [source]: { ok: false, message: (e as ApiError).message, loading: false },
+      }));
+    }
+  };
 
   useEffect(() => {
     api.get<SettingsPayload>("/api/settings").then(setData).catch(() => setData(null));
@@ -190,8 +207,59 @@ export function SettingsPage() {
               <div>
                 <strong>eBird:</strong>{" "}
                 {data.integrations.ebird_configured
-                  ? "clave configurada."
-                  : "no configurada. Define EBIRD_API_KEY en el archivo .env para activar la taxonomía eBird."}
+                  ? `clave configurada (${data.integrations.ebird_key_hint}).`
+                  : "no configurada. Añade EBIRD_API_KEY al archivo .env y reinicia."}
+                <div style={{ marginTop: 8 }}>
+                  <button
+                    className="btn btn-sm btn-outline"
+                    disabled={checks.ebird?.loading}
+                    onClick={() => check("ebird")}
+                  >
+                    <RefreshCw size={12} /> {checks.ebird?.loading ? "Comprobando…" : "Probar clave"}
+                  </button>
+                  {checks.ebird && !checks.ebird.loading && (
+                    <div style={{ marginTop: 8, fontSize: 11.5 }}>
+                      {checks.ebird.ok ? (
+                        <span className="row gap-6" style={{ color: "var(--accent)" }}>
+                          <CheckCircle2 size={12} /> La clave funciona: eBird responde.
+                        </span>
+                      ) : (
+                        <span className="row gap-6" style={{ color: "var(--warn, #b45309)" }}>
+                          <XCircle size={12} /> {checks.ebird.message}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+            <div className="notice" style={{ opacity: 0.8 }}>
+              <Wifi size={14} />
+              <div>
+                <strong>Sin clave (GBIF / Wikipedia):</strong> comprueba si tu red las alcanza.
+                <div className="row gap-6" style={{ marginTop: 8, flexWrap: "wrap" }}>
+                  <button className="btn btn-sm btn-outline" disabled={checks.gbif?.loading} onClick={() => check("gbif")}>
+                    <RefreshCw size={12} /> {checks.gbif?.loading ? "…" : "Probar GBIF"}
+                  </button>
+                  <button className="btn btn-sm btn-outline" disabled={checks.wikipedia?.loading} onClick={() => check("wikipedia")}>
+                    <RefreshCw size={12} /> {checks.wikipedia?.loading ? "…" : "Probar Wikipedia"}
+                  </button>
+                </div>
+                {(["gbif", "wikipedia"] as const).map((src) =>
+                  checks[src] && !checks[src].loading ? (
+                    <div key={src} style={{ marginTop: 8, fontSize: 11.5 }}>
+                      {checks[src].ok ? (
+                        <span className="row gap-6" style={{ color: "var(--accent)" }}>
+                          <CheckCircle2 size={12} /> {src === "gbif" ? "GBIF" : "Wikipedia"} responde.
+                        </span>
+                      ) : (
+                        <span className="row gap-6" style={{ color: "var(--warn, #b45309)" }}>
+                          <XCircle size={12} /> {checks[src].message}
+                        </span>
+                      )}
+                    </div>
+                  ) : null,
+                )}
               </div>
             </div>
             <div className="notice" style={{ opacity: 0.8 }}>

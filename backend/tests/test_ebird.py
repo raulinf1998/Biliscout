@@ -1,0 +1,124 @@
+"""Integración con eBird: clave opcional, nombres en dos idiomas y procedencia.
+
+Reglas que se comprueban aquí:
+  * Sin clave, eBird no se usa y la app no falla (`SourceAvailable`).
+  * `name_en` NUNCA se rellena con el nombre en español.
+  * La descripción se atribuye a Wikipedia, no a eBird.
+  * Un fallo de conexión al comprobar la clave no rompe Ajustes.
+"""
+from __future__ import annotations
+
+import httpx
+
+from app import config
+from app.services import external, importer
+
+TAXONOMY_ES = [
+    {"speciesCode": "grnwoo1", "sciName": "Picus viridis", "comName": "Pito real",
+     "familyComName": "Pícidos", "order": "Piciformes", "taxonOrder": 1.0},
+    {"speciesCode": "bltsp1", "sciName": "Picus canus", "comName": "Pito cano",
+     "familyComName": "Pícidos", "order": "Piciformes", "taxonOrder": 2.0},
+]
+TAXONOMY_EN = [
+    {"speciesCode": "grnwoo1", "comName": "Eurasian Green Woodpecker"},
+    {"speciesCode": "bltsp1", "comName": "Grey-headed Woodpecker"},
+]
+
+
+def _fetch(db, source, url, params=None, **kw):
+    if source == "ebird":
+        locale = (params or {}).get("locale")
+        return TAXONOMY_EN if locale == "en" else TAXONOMY_ES
+    if source == "wikipedia":
+        return {"query": {"pages": {"1": {"title": "Pito real", "extract": "Ave trepadora."}}}}
+    raise AssertionError(url)
+
+
+def test_sin_clave_no_se_usa_ebird(monkeypatch):
+    monkeypatch.setattr(config.settings, "ebird_api_key", None)
+    assert external.ebird_enabled() is False
+    try:
+        external.ebird_taxonomy(None, "pito")
+    except external.SourceAvailable as exc:
+        assert str(exc) == "ebird"
+    else:  # pragma: no cover
+        raise AssertionError("debería lanzar SourceAvailable")
+
+
+def test_nombre_ingles_no_es_el_espanol(db, monkeypatch):
+    monkeypatch.setattr(config.settings, "ebird_api_key", "clave-de-prueba")
+    monkeypatch.setattr(external, "fetch_json", _fetch)
+    rows = external.ebird_taxonomy(db, "pito")
+    assert [r["external_id"] for r in rows] == ["grnwoo1", "bltsp1"]
+    assert rows[0]["name_es"] == "Pito real"
+    assert rows[0]["name_en"] == "Eurasian Green Woodpecker"
+    assert rows[0]["name_en"] != rows[0]["name_es"]
+
+
+def test_preview_por_codigo_de_especie(db, monkeypatch):
+    """El código de eBird (grnwoo1) no es un nombre: hay que resolverlo aparte."""
+    monkeypatch.setattr(config.settings, "ebird_api_key", "clave-de-prueba")
+    monkeypatch.setattr(config.settings, "enable_external_lookup", True)
+    monkeypatch.setattr(external, "fetch_json", _fetch)
+
+    preview = importer.preview_ebird(db, "grnwoo1")
+    assert preview["fields"]["scientific_name"] == "Picus viridis"
+    assert preview["fields"]["name_en"] == "Eurasian Green Woodpecker"
+    assert preview["fields"]["description"] == "Ave trepadora."
+    by_field = {f["field_name"]: f for f in preview["field_sources"]}
+    assert by_field["name_es"]["source"] == "ebird"
+    assert by_field["description"]["source"] == "wikipedia"
+    assert by_field["description"]["license"] == "CC BY-SA 4.0"
+    assert preview["missing"] == []
+    assert preview["external_ids"][0]["external_id"] == "grnwoo1"
+
+
+def test_codigo_desconocido_da_error_claro(db, monkeypatch):
+    monkeypatch.setattr(config.settings, "ebird_api_key", "clave-de-prueba")
+    monkeypatch.setattr(external, "fetch_json", _fetch)
+    try:
+        importer.preview_ebird(db, "nope999")
+    except external.ExternalError as exc:
+        assert exc.source == "ebird"
+        assert "nope999" in exc.message
+    else:  # pragma: no cover
+        raise AssertionError("debería fallar")
+
+
+def test_comprobar_clave_sin_red_no_revienta(monkeypatch):
+    monkeypatch.setattr(config.settings, "ebird_api_key", "clave-de-prueba")
+
+    class Boom:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def get(self, *a, **kw):
+            raise httpx.ConnectError("sin red")
+
+    monkeypatch.setattr(external, "_client", lambda: Boom())
+    msg = external.ebird_taxonomy_failure()
+    assert msg and "conectar" in msg
+
+
+def test_comprobar_clave_rechazada(monkeypatch):
+    monkeypatch.setattr(config.settings, "ebird_api_key", "mala")
+
+    class Resp:
+        status_code = 401
+
+    class Client:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def get(self, *a, **kw):
+            return Resp()
+
+    monkeypatch.setattr(external, "_client", lambda: Client())
+    msg = external.ebird_taxonomy_failure()
+    assert msg and "401" in msg

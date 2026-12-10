@@ -136,5 +136,5 @@ encargo pide evitar.
 | Polígonos de distribución | GBIF no los da para todas las especies; eBird los tiene tras registro. Se dibujarán cuando haya fuente fiable. |
 | Migraciones Alembic | Solo si el esquema empieza a cambiar con datos reales. |
 | Edición de descubrimientos desde la UI | La API ya lo soporta (`PATCH /api/discoveries/{id}`); falta el formulario. |
-| Pruebas de UI automatizadas | Hoy hay 63 pruebas de backend + `tsc` y build del frontend. |
+| Pruebas de UI automatizadas | Hoy hay 74 pruebas de backend + `tsc` y build del frontend. |
 | Notificaciones de especies nuevas | Sin valor real sin fuente de avistamientos locales. |

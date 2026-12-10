@@ -28,6 +28,40 @@ from ..schemas import ExportPayload
 router = APIRouter(prefix="/api", tags=["settings"])
 
 
+def _key_hint(key: str | None) -> str | None:
+    """Muestra solo el final de la clave: nunca se devuelve entera al navegador."""
+    if not key:
+        return None
+    return "…" + key[-4:] if len(key) > 8 else "…"
+
+
+@router.post("/settings/check/{source}")
+def check_source(source: str):
+    """Comprueba de verdad si una fuente externa responde y si la clave vale."""
+    from ..services import external
+
+    if source == "ebird":
+        problem = external.ebird_taxonomy_failure(db=None)
+        return {"source": "ebird", "ok": problem is None, "message": problem}
+    if source == "gbif":
+        try:
+            external.fetch_json(None, "gbif", f"{settings.gbif_api_url}/species/suggest", {"q": "picus", "limit": 1})
+            return {"source": "gbif", "ok": True, "message": None}
+        except external.ExternalError as exc:
+            return {"source": "gbif", "ok": False, "message": exc.message}
+        except Exception:  # noqa: BLE001
+            return {"source": "gbif", "ok": False, "message": "respuesta inesperada de GBIF"}
+    if source == "wikipedia":
+        try:
+            external.wikipedia_summary(None, "es", "Ave", raise_on_error=True)
+            return {"source": "wikipedia", "ok": True, "message": None}
+        except external.ExternalError as exc:
+            return {"source": "wikipedia", "ok": False, "message": exc.message}
+        except Exception:  # noqa: BLE001
+            return {"source": "wikipedia", "ok": False, "message": "respuesta inesperada de Wikipedia"}
+    raise HTTPException(404, "Fuente no soportada")
+
+
 @router.get("/settings")
 def get_settings_payload(db: Session = Depends(get_db)):
     sources = []
@@ -55,6 +89,7 @@ def get_settings_payload(db: Session = Depends(get_db)):
         "integrations": {
             "external_lookup": settings.enable_external_lookup,
             "ebird_configured": bool(settings.ebird_api_key),
+            "ebird_key_hint": _key_hint(settings.ebird_api_key),
             "gbif": True,
             "wikipedia": True,
             "iucn": False,

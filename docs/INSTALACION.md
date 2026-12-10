@@ -492,3 +492,40 @@ Recomendaciones:
 | IUCN | requiere acuerdo con IUCN | No (no integrada) |
 
 Tras cambiar `.env`: `docker compose up -d` (recrea solo lo necesario).
+
+### 9.1 Clave de eBird paso a paso
+
+eBird (Cornell Lab) es la fuente principal para aves: taxonomía, nombres en
+español e inglés y observaciones recientes. La clave es gratuita y personal.
+
+1. Entra en <https://ebird.org/api/keygen> con tu cuenta de eBird (si no
+   tienes, se crea gratis en <https://secure.birds.cornell.edu/cassso/account/create>).
+2. Pulsa **Create API Key** (o *View existing key* si ya la creaste). Aparece
+   una cadena de unos 40 caracteres, sin espacios.
+3. En el servidor, añádela a `.env`:
+   ```bash
+   cd /opt/biliscout
+   nano .env          # añade la línea de abajo
+   ```
+   ```ini
+   EBIRD_API_KEY=tuclaveaqui
+   ```
+   `scripts/instalar.sh` ya deja la línea `EBIRD_API_KEY=` vacía preparada.
+4. Aplícala (el backend **solo lee `.env` al arrancar**):
+   ```bash
+   docker compose up -d backend
+   ```
+5. Verifícala en la app: **Ajustes → Fuentes científicas → eBird → «Probar clave»**.
+   - «La clave funciona: eBird responde» → listo.
+   - «eBird rechazó la clave (HTTP 401)» → copiada a medias o caducada.
+   - «No se pudo conectar con api.ebird.org» → tu red/DNS/firewall; ver §6 bis.
+
+Notas:
+
+- No comillas la clave salvo que contenga espacios; tampoco dejes `#` en la misma línea.
+- Sin clave no se rompe nada: la búsqueda usa GBIF y Wikipedia, y la creación
+  manual siempre funciona.
+- La clave no se muestra nunca en la interfaz: solo sus 4 últimos caracteres.
+- Consumo real: eBird permite 1 petición por segundo por clave. Biliscout
+  cachea las respuestas en PostgreSQL (`external_cache`), así que una búsqueda
+  repetida no vuelve a salir a Internet.
