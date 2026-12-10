@@ -1,0 +1,215 @@
+from __future__ import annotations
+
+import json
+import shutil
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..config import settings
+from ..db import get_db
+from ..models import (
+    AppSetting,
+    Discovery,
+    ExternalSource,
+    ImageAsset,
+    Location,
+    Species,
+    TargetList,
+    TargetListSpecies,
+)
+from ..schemas import ExportPayload
+
+router = APIRouter(prefix="/api", tags=["settings"])
+
+
+@router.get("/settings")
+def get_settings_payload(db: Session = Depends(get_db)):
+    sources = []
+    for s in db.execute(select(ExternalSource)).scalars():
+        sources.append(
+            {
+                "slug": s.slug,
+                "name": s.name,
+                "homepage": s.homepage,
+                "license": s.license,
+                "attribution": s.attribution,
+                "terms_url": s.terms_url,
+                "enabled": s.enabled,
+                "last_sync_at": s.last_sync_at,
+            }
+        )
+    return {
+        "app": {"name": settings.app_name, "version": settings.app_version},
+        "region": {
+            "region": settings.home_region,
+            "country": settings.home_country,
+            "lat": settings.home_lat,
+            "lon": settings.home_lon,
+        },
+        "integrations": {
+            "external_lookup": settings.enable_external_lookup,
+            "ebird_configured": bool(settings.ebird_api_key),
+            "gbif": True,
+            "wikipedia": True,
+            "iucn": False,
+        },
+        "api_protected": bool(settings.api_token),
+        "sources": sources,
+        "data_dir": str(settings.data_dir),
+        "backup_dir": str(settings.backup_dir),
+    }
+
+
+@router.put("/settings/preferences")
+def set_preference(payload: dict, db: Session = Depends(get_db)):
+    allowed = {
+        "theme", "default_group", "map_center", "map_zoom",
+        "show_undiscovered", "offline_hint_dismissed",
+    }
+    saved = {}
+    for key, value in payload.items():
+        if key not in allowed:
+            continue
+        row = db.get(AppSetting, key)
+        if row is None:
+            row = AppSetting(key=key, value=value)
+            db.add(row)
+        else:
+            row.value = value
+        saved[key] = value
+    db.commit()
+    return saved
+
+
+@router.get("/settings/preferences")
+def get_preferences(db: Session = Depends(get_db)):
+    return {row.key: row.value for row in db.execute(select(AppSetting)).scalars()}
+
+
+# ----------------------------------------------------------------- exportación
+@router.get("/export")
+def export_data(db: Session = Depends(get_db)):
+    """Exportación completa en JSON (datos y metadatos de imágenes)."""
+    species_rows = db.execute(select(Species)).scalars().all()
+    payload = {
+        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "version": settings.app_version,
+        "species": [
+            {
+                "uuid": s.uuid,
+                "scientific_name": s.scientific_name,
+                "name_es": s.name_es,
+                "name_en": s.name_en,
+                "family_name": s.family_name,
+                "order_name": s.order_name,
+                "class_name": s.class_name,
+                "description": s.description,
+                "habitat": s.habitat,
+                "feeding": s.feeding,
+                "behavior": s.behavior,
+                "reproduction": s.reproduction,
+                "migration": s.migration,
+                "conservation_status": s.conservation_status,
+                "rarity_category": s.rarity_category,
+                "discovered": s.discovered,
+                "first_discovery_date": s.first_discovery_date.isoformat()
+                if s.first_discovery_date else None,
+                "notes": s.notes,
+            }
+            for s in species_rows
+        ],
+        "discoveries": [
+            {
+                "uuid": d.uuid,
+                "species_uuid": next((s.uuid for s in species_rows if s.id == d.species_id), None),
+                "discovered_on": d.discovered_on.isoformat(),
+                "count_observed": d.count_observed,
+                "notes": d.notes,
+                "location": (
+                    {
+                        "name": d.location.name,
+                        "latitude": d.location.latitude,
+                        "longitude": d.location.longitude,
+                        "country": d.location.country,
+                        "region": d.location.region,
+                        "locality": d.location.locality,
+                    }
+                    if d.location else None
+                ),
+            }
+            for d in db.execute(select(Discovery)).scalars().all()
+        ],
+        "target_lists": [
+            {
+                "name": tl.name,
+                "description": tl.description,
+                "items": [
+                    {
+                        "species_uuid": db.get(Species, i.species_id).uuid,
+                        "note": i.note,
+                        "completed_on": i.completed_on.isoformat() if i.completed_on else None,
+                    }
+                    for i in tl.items
+                ],
+            }
+            for tl in db.execute(select(TargetList)).scalars().all()
+        ],
+        "images": [
+            {
+                "species_uuid": db.get(Species, img.species_id).uuid,
+                "kind": img.kind,
+                "filename": img.filename,
+                "caption": img.caption,
+                "author": img.author,
+                "license": img.license,
+                "is_primary": img.is_primary,
+            }
+            for img in db.execute(select(ImageAsset)).scalars().all()
+        ],
+    }
+    out_dir = Path(settings.backup_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    path = out_dir / f"biliscout-export-{stamp}.json"
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    return FileResponse(path, media_type="application/json", filename=path.name)
+
+
+@router.get("/backup/images")
+def backup_images(db: Session = Depends(get_db)):  # noqa: ARG001
+    """Empaqueta las imágenes en un ZIP descargable."""
+    media = Path(settings.media_dir)
+    out_dir = Path(settings.backup_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    path = out_dir / f"biliscout-media-{stamp}.zip"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as zf:
+        for file in media.rglob("*"):
+            if file.is_file():
+                zf.write(file, file.relative_to(media))
+    return FileResponse(path, media_type="application/zip", filename=path.name)
+
+
+@router.get("/backup/database")
+def backup_database_info(db: Session = Depends(get_db)):
+    """Indica la ruta de la BD y los comandos de copia recomendados (pg_dump)."""
+    return {
+        "database_url_scheme": settings.database_url.split(":", 1)[0],
+        "instructions": {
+            "postgres": (
+                "docker compose exec -T db pg_dump -U biliscout biliscout > "
+                "backup/biliscout-$(date +%F).sql"
+            ),
+            "restore": (
+                "docker compose exec -T db psql -U biliscout -d biliscout < backup/biliscout.sql"
+            ),
+            "images": "Copia el volumen ./data/media (rsync -a data/media/ /backup/media/)",
+        },
+        "note": "Los datos nunca salen de tu servidor salvo que tú copies los ficheros.",
+    }

@@ -1,0 +1,383 @@
+"""Integraciones con fuentes científicas externas.
+
+Reglas de oro implementadas aquí:
+  * Nunca se hace scraping: solo APIs JSON documentadas.
+  * Toda respuesta se cachea en `external_cache` (uso offline + respeto de límites).
+  * Un fallo de red NUNCA rompe la aplicación: se devuelve error estructurado.
+  * Solo se devuelven datos realmente recibidos; nada se rellena a mano.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+from datetime import datetime, timedelta, timezone
+from typing import Any
+from urllib.parse import quote
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..config import settings
+from ..models import ExternalCache, ensure_aware
+
+log = logging.getLogger("biliscout.external")
+
+
+class ExternalError(Exception):
+    def __init__(self, source: str, message: str):
+        self.source = source
+        self.message = message
+        super().__init__(f"{source}: {message}")
+
+
+class SourceAvailable(Exception):
+    """La fuente requiere una clave que no está configurada o está desactivada."""
+
+
+# --------------------------------------------------------------------- caché
+def _cache_key(source: str, url: str, params: dict | None) -> str:
+    raw = url + "?" + json.dumps(params or {}, sort_keys=True, ensure_ascii=False)
+    return f"{source}:{hashlib.sha256(raw.encode()).hexdigest()[:32]}"
+
+
+def cache_get(db: Session, source: str, url: str, params: dict | None, *, allow_expired=False):
+    key = _cache_key(source, url, params)
+    row = db.get(ExternalCache, key)
+    if not row:
+        return None
+    expires_at = ensure_aware(row.expires_at)
+    if not allow_expired and expires_at and expires_at < datetime.now(timezone.utc):
+        return None
+    return row.payload
+
+
+def cache_put(db: Session, source: str, url: str, params: dict | None, payload: Any, hours: int | None = None):
+    key = _cache_key(source, url, params)
+    expires = datetime.now(timezone.utc) + timedelta(hours=hours or settings.external_cache_hours)
+    row = db.get(ExternalCache, key)
+    if row is None:
+        row = ExternalCache(key=key, source=source, payload=json.loads(json.dumps(payload)))
+        db.add(row)
+    else:
+        row.payload = json.loads(json.dumps(payload))
+    row.fetched_at = datetime.now(timezone.utc)
+    row.expires_at = expires
+    return row
+
+
+# --------------------------------------------------------------------- http
+def _client() -> httpx.Client:
+    return httpx.Client(
+        timeout=settings.external_timeout_seconds,
+        headers={"User-Agent": settings.gbif_user_agent, "Accept": "application/json"},
+        follow_redirects=True,
+    )
+
+
+def fetch_json(
+    db: Session,
+    source: str,
+    url: str,
+    params: dict | None = None,
+    *,
+    headers: dict | None = None,
+    allow_stale: bool = True,
+) -> Any:
+    """GET JSON con caché. Si falla la red, recurre a caché caducada (marcada)."""
+    cached = cache_get(db, source, url, params)
+    if cached is not None:
+        return cached
+    try:
+        with _client() as client:
+            resp = client.get(url, params=params, headers=headers or {})
+            if resp.status_code == 429:
+                raise ExternalError(source, "límite de peticiones alcanzado (HTTP 429)")
+            resp.raise_for_status()
+            payload = resp.json()
+    except ExternalError:
+        raise
+    except httpx.HTTPStatusError as exc:
+        stale = cache_get(db, source, url, params, allow_expired=True)
+        if stale is not None and allow_stale:
+            log.warning("fallo %s, usando caché caducada: %s", source, exc)
+            return stale
+        raise ExternalError(source, f"HTTP {exc.response.status_code}") from exc
+    except (httpx.HTTPError, ValueError) as exc:
+        stale = cache_get(db, source, url, params, allow_expired=True)
+        if stale is not None and allow_stale:
+            log.warning("fallo %s, usando caché caducada: %s", source, exc)
+            return stale
+        raise ExternalError(source, "sin conexión con la fuente externa") from exc
+    cache_put(db, source, url, params, payload)
+    return payload
+
+
+# --------------------------------------------------------------------- GBIF
+GBIF_LICENSE = "GBIF Backbone Taxonomy / registros según licencia de cada dataset"
+
+
+def gbif_suggest(db: Session, query: str, limit: int = 8) -> list[dict]:
+    payload = fetch_json(
+        db, "gbif", f"{settings.gbif_api_url}/species/suggest", {"q": query, "limit": limit}
+    )
+    out = []
+    for item in payload or []:
+        if item.get("rank") not in ("SPECIES", "SUBSPECIES"):
+            continue
+        out.append(
+            {
+                "source": "gbif",
+                "external_id": str(item.get("key")),
+                "scientific_name": item.get("canonicalName") or item.get("scientificName"),
+                "rank": item.get("rank"),
+                "family": item.get("family"),
+                "order": item.get("order"),
+                "group_hint": item.get("kingdom") or None,
+                "url": f"https://www.gbif.org/species/{item.get('key')}",
+                "license": "CC BY 4.0 (GBIF)",
+                "name_es": None,
+                "name_en": (item.get("vernacularNames") or [{}])[0].get("vernacularName")
+                if isinstance(item.get("vernacularNames"), list)
+                else None,
+            }
+        )
+    return out
+
+
+def gbif_species(db: Session, gbif_key: str) -> dict:
+    """Ficha taxonómica completa + vernaculars + sinónimos."""
+    base = fetch_json(db, "gbif", f"{settings.gbif_api_url}/species/{gbif_key}")
+    if not base:
+        raise ExternalError("gbif", "especie no encontrada")
+    result: dict[str, Any] = {
+        "scientific_name": base.get("canonicalName") or base.get("scientificName"),
+        "canonical_name": base.get("canonicalName"),
+        "rank": base.get("rank"),
+        "kingdom": base.get("kingdom"),
+        "phylum": base.get("phylum"),
+        "class": base.get("class"),
+        "order": base.get("order"),
+        "family": base.get("family"),
+        "genus": base.get("genus"),
+        "url": f"https://www.gbif.org/species/{gbif_key}",
+        "license": "CC BY 4.0",
+    }
+    try:
+        vern = fetch_json(
+            db,
+            "gbif",
+            f"{settings.gbif_api_url}/species/{gbif_key}/vernacularNames",
+            {"limit": 200},
+        )
+        names = vern.get("results", []) if isinstance(vern, dict) else []
+        for n in names:
+            lang = (n.get("language") or "").lower()
+            if lang.startswith("spa") and not result.get("name_es"):
+                result["name_es"] = n.get("vernacularName")
+            if lang.startswith("eng") and not result.get("name_en"):
+                result["name_en"] = n.get("vernacularName")
+        result["vernacular_count"] = len(names)
+    except ExternalError:
+        result["vernacular_count"] = 0
+    try:
+        syn = fetch_json(
+            db, "gbif", f"{settings.gbif_api_url}/species/{gbif_key}/synonyms", {"limit": 50}
+        )
+        result["synonyms"] = [s.get("scientificName") for s in (syn.get("results") or [])][:20]
+    except ExternalError:
+        result["synonyms"] = []
+    return result
+
+
+def gbif_occurrence_count(db: Session, gbif_key: str, *, country: str | None = None) -> int | None:
+    params = {"taxonKey": gbif_key, "limit": 0}
+    if country:
+        params["country"] = country
+    try:
+        payload = fetch_json(db, "gbif", f"{settings.gbif_api_url}/occurrence/search", params)
+        return int(payload.get("count", 0))
+    except ExternalError:
+        return None
+
+
+def gbif_occurrence_year_count(db: Session, gbif_key: str, year: int, *, country: str | None = None):
+    params = {"taxonKey": gbif_key, "limit": 0, "year": str(year)}
+    if country:
+        params["country"] = country
+    try:
+        payload = fetch_json(db, "gbif", f"{settings.gbif_api_url}/occurrence/search", params, allow_stale=True)
+        return int(payload.get("count", 0))
+    except ExternalError:
+        return None
+
+
+def gbif_monthly_presence(db: Session, gbif_key: str, *, country: str | None = None) -> list[int] | None:
+    """Nº de registros por mes (1..12). Permite estacionalidad real, sin inventar."""
+    result: list[int] = []
+    ok = False
+    for month in range(1, 13):
+        params = {"taxonKey": gbif_key, "limit": 0, "month": month}
+        if country:
+            params["country"] = country
+        try:
+            payload = fetch_json(db, "gbif", f"{settings.gbif_api_url}/occurrence/search", params)
+            result.append(int(payload.get("count", 0)))
+            ok = True
+        except ExternalError:
+            result.append(0)
+    return result if ok else None
+
+
+def gbif_occurrence_points(db: Session, gbif_key: str, *, country: str | None = None, limit: int = 300):
+    """Puntos de observación (SE MUESTRAN COMO TAL, nunca como área de distribución)."""
+    params = {
+        "taxonKey": gbif_key,
+        "limit": min(limit, 300),
+        "hasCoordinate": "true",
+        "hasGeospatialIssue": "false",
+    }
+    if country:
+        params["country"] = country
+    try:
+        payload = fetch_json(
+            db, "gbif", f"{settings.gbif_api_url}/occurrence/search", params, allow_stale=True
+        )
+    except ExternalError:
+        return None
+    features = []
+    for occ in payload.get("results", []):
+        lat, lon = occ.get("decimalLatitude"), occ.get("decimalLongitude")
+        if lat is None or lon is None:
+            continue
+        features.append(
+            {
+                "type": "Feature",
+                "geometry": {"type": "Point", "coordinates": [lon, lat]},
+                "properties": {
+                    "year": occ.get("year"),
+                    "country": occ.get("country"),
+                    "basisOfRecord": occ.get("basisOfRecord"),
+                    "datasetKey": occ.get("datasetKey"),
+                },
+            }
+        )
+    return {
+        "type": "FeatureCollection",
+        "features": features,
+        "license": "Registros GBIF — licencias individuales por dataset",
+        "source_url": f"https://www.gbif.org/occurrence/search?taxon_key={gbif_key}",
+    }
+
+
+# --------------------------------------------------------------------- eBird
+EBIRD_LICENSE = "eBird / Cornell Lab of Ornithology — datos de observación de eBird"
+
+
+def ebird_enabled() -> bool:
+    return bool(settings.ebird_api_key)
+
+
+def ebird_taxonomy(db: Session, query: str, limit: int = 8) -> list[dict]:
+    """Busca en la taxonomía eBird (requiere EBIRD_API_KEY)."""
+    if not ebird_enabled():
+        raise SourceAvailable("ebird")
+    payload = fetch_json(
+        db,
+        "ebird",
+        f"{settings.ebird_api_url}/ref/taxonomy/ebird",
+        {"fmt": "json", "locale": "es", "species": "all"},
+        headers={"X-eBirdApiToken": settings.ebird_api_key or ""},
+    )
+    q = query.strip().lower()
+    out = []
+    for sp in payload or []:
+        sci = (sp.get("sciName") or "").lower()
+        com = (sp.get("comName") or "").lower()
+        if q in sci or q in com:
+            out.append(
+                {
+                    "source": "ebird",
+                    "external_id": sp.get("speciesCode"),
+                    "scientific_name": sp.get("sciName"),
+                    "name_es": sp.get("comName"),
+                    "name_en": sp.get("comName"),
+                    "family": sp.get("familyComName") or sp.get("familySciName"),
+                    "order": sp.get("order"),
+                    "taxon_order": sp.get("taxonOrder"),
+                    "url": f"https://ebird.org/species/{sp.get('speciesCode')}",
+                    "license": EBIRD_LICENSE,
+                    "category": sp.get("category"),
+                }
+            )
+        if len(out) >= limit:
+            break
+    return out
+
+
+def ebird_recent_observations(db: Session, region: str, species_code: str, days: int = 30):
+    if not ebird_enabled():
+        raise SourceAvailable("ebird")
+    return fetch_json(
+        db,
+        "ebird",
+        f"{settings.ebird_api_url}/data/obs/{region}/recent/{species_code}",
+        {"back": days, "maxResults": 50},
+        headers={"X-eBirdApiToken": settings.ebird_api_key or ""},
+    )
+
+
+def ebird_region_species(db: Session, region: str):
+    if not ebird_enabled():
+        raise SourceAvailable("ebird")
+    return fetch_json(
+        db,
+        "ebird",
+        f"{settings.ebird_api_url}/product/spplist/{region}",
+        headers={"X-eBirdApiToken": settings.ebird_api_key or ""},
+    )
+
+
+# --------------------------------------------------------------------- Wikipedia / Wikidata
+WIKIPEDIA_LICENSE = "Wikipedia — CC BY-SA 4.0"
+
+
+def wikipedia_summary(db: Session, lang: str, title: str) -> dict | None:
+    """Resumen divulgativo de Wikipedia (información secundaria, nunca única fuente).
+
+    Se usa la API de acción oficial (w/api.php) porque es estable y devuelve el
+    extracto en texto plano. No se hace scraping de HTML.
+    """
+    if not title or not title.strip():
+        return None
+    try:
+        payload = fetch_json(
+            db,
+            "wikipedia",
+            f"https://{lang}.wikipedia.org/w/api.php",
+            {
+                "action": "query",
+                "format": "json",
+                "prop": "extracts",
+                "exintro": 1,
+                "explaintext": 1,
+                "redirects": 1,
+                "titles": title,
+            },
+        )
+    except ExternalError:
+        return None
+    if not payload:
+        return None
+    pages = (payload.get("query") or {}).get("pages") or {}
+    for page in pages.values():
+        extract = page.get("extract")
+        if extract:
+            page_title = page.get("title") or title
+            return {
+                "text": extract.strip(),
+                "url": f"https://{lang}.wikipedia.org/wiki/{quote(page_title.replace(' ', '_'))}",
+                "license": WIKIPEDIA_LICENSE,
+            }
+    return None

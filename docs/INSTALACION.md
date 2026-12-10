@@ -1,0 +1,237 @@
+# Instalación, actualización y restauración
+
+Guía para desplegar Biliscout en un contenedor **LXC de Proxmox** que ya tiene Docker.
+
+---
+
+## 1. Requisitos
+
+- LXC Debian/Ubuntu con Docker Engine y el plugin `docker compose`.
+- 1 GB de RAM y ~2 GB de disco libres (holgado: 10 GB con fotos).
+- Puerto libre en el contenedor (por defecto **8080**).
+- No hace falta dominio, IP pública ni certificados.
+
+Comprobación:
+
+```bash
+docker --version && docker compose version
+```
+
+---
+
+## 2. Instalación
+
+```bash
+# 1. Código
+sudo mkdir -p /opt/biliscout && sudo chown $USER /opt/biliscout
+git clone <tu-repo> /opt/biliscout && cd /opt/biliscout
+
+# 2. Variables de entorno
+cp .env.example .env
+nano .env
+```
+
+En `.env` **como mínimo**:
+
+```ini
+POSTGRES_PASSWORD=$(openssl rand -base64 32)  # pega el resultado
+APP_PORT=8080
+HOME_REGION=Asturias
+HOME_COUNTRY=España
+API_TOKEN=                                    # opcional pero recomendado
+```
+
+```bash
+# 3. Arranque
+docker compose up -d --build
+
+# 4. Estado (los tres servicios deben estar "healthy")
+docker compose ps
+
+# 5. Salud
+curl -s http://localhost:8080/api/health
+```
+
+Accede desde el navegador a `http://IP_DEL_LXC:8080`.
+
+### Instalar como PWA en el móvil
+
+- **Android/Chrome**: menú → *Instalar aplicación*.
+- **iOS/Safari**: compartir → *Añadir a pantalla de inicio*.
+
+Funciona por LAN o por Tailscale, sin necesidad de HTTPS (Tailscale puede usar
+`tailscale serve` si quieres HTTPS, pero no es obligatorio).
+
+---
+
+## 3. Estructura de datos en disco
+
+```
+/opt/biliscout/
+├── .env                  # secretos (NO versionar)
+├── data/
+│   ├── media/            # ilustraciones y fotografías  ← ¡respaldar!
+│   └── backups/          # exportaciones JSON y ZIP
+├── backups/              # volcados pg_dump automáticos ← ¡respaldar!
+└── docker-compose.yml
+```
+
+La base de datos vive en el **volumen Docker** `biliscout_pgdata`.
+
+---
+
+## 4. Copias de seguridad
+
+### 4.1 Automáticas (ya incluidas)
+
+El servicio `backup` genera `./backups/biliscout-db-AAAAMMDD-HHMMSS.dump` cada 24 h
+y borra los de más de `BACKUP_KEEP_DAYS` días (30 por defecto).
+
+```bash
+ls -lh backups/
+```
+
+### 4.2 Manual completa
+
+```bash
+cd /opt/biliscout
+STAMP=$(date +%F)
+
+# Base de datos (formato custom, comprimido)
+docker compose exec -T db pg_dump -U biliscout -Fc biliscout > "backups/bd-$STAMP.dump"
+
+# Imágenes
+tar czf "backups/media-$STAMP.tar.gz" -C data media
+
+# Configuración (sin secretos)
+cp .env "backups/env-$STAMP.bak"
+```
+
+Guarda esos ficheros **fuera del servidor** (otro disco, NAS, `rsync` a otro equipo).
+Los datos nunca salen de tu servidor salvo que tú copies los ficheros.
+
+### 4.3 Copia desde la interfaz
+
+Ajustes → **Exportar datos (JSON)** y **Copia de imágenes (ZIP)**.
+El JSON sirve para auditar y migrar; el ZIP contiene todas las imágenes.
+
+---
+
+## 5. Restauración
+
+### 5.1 Restauración completa (servidor nuevo o disco perdido)
+
+```bash
+# 1. Preparar el proyecto
+git clone <tu-repo> /opt/biliscout && cd /opt/biliscout
+cp /ruta/a/env-anterior.bak .env        # mismos POSTGRES_PASSWORD
+
+# 2. Levantar solo la base
+docker compose up -d db
+until docker compose exec -T db pg_isready -U biliscout >/dev/null 2>&1; do sleep 2; done
+
+# 3. Restaurar base de datos
+docker compose exec -T db pg_restore -U biliscout -d biliscout --clean --if-exists \
+    < backups/bd-2026-01-01.dump
+
+# 4. Restaurar imágenes
+tar xzf backups/media-2026-01-01.tar.gz -C data
+
+# 5. Arrancar todo
+docker compose up -d
+
+# 6. Verificar
+curl -s http://localhost:8080/api/health
+```
+
+### 5.2 Restaurar solo las imágenes
+
+```bash
+docker compose stop backend
+tar xzf backups/media-FECHA.tar.gz -C data
+docker compose start backend
+```
+
+### 5.3 Si `pg_restore` se queja de la base existente
+
+```bash
+docker compose down
+docker volume rm biliscout_pgdata     # ¡destruye los datos actuales!
+docker compose up -d db
+# ...y repetir el paso 3 de §5.1
+```
+
+---
+
+## 6. Actualización
+
+```bash
+cd /opt/biliscout
+
+# 1. Copia de seguridad SIEMPRE antes de actualizar
+STAMP=$(date +%F)
+docker compose exec -T db pg_dump -U biliscout -Fc biliscout > "backups/pre-update-$STAMP.dump"
+tar czf "backups/pre-update-media-$STAMP.tar.gz" -C data media
+
+# 2. Traer cambios y reconstruir
+git pull
+docker compose build --pull
+docker compose up -d
+
+# 3. Comprobar
+docker compose ps
+curl -s http://localhost:8080/api/health
+```
+
+Las tablas nuevas se crean solas al arrancar el backend (creación idempotente de
+esquema). Si algún día hay migraciones destructivas, se documentarán aquí.
+
+Para volver atrás: `git checkout <commit-anterior> && docker compose up -d --build`
+y, si cambió el esquema, restaurar el volcado previo.
+
+---
+
+## 7. Operación diaria
+
+```bash
+docker compose ps                    # estado y salud
+docker compose logs -f backend       # registros del backend
+docker compose logs -f backup        # ver últimas copias
+docker compose restart backend       # reiniciar el backend
+docker compose down                  # parar todo (los datos se conservan)
+```
+
+### Diagnóstico de problemas
+
+| Síntoma | Causa probable | Solución |
+|---|---|---|
+| `502` en la web | backend aún arrancando o caído | `docker compose logs backend` |
+| `db` en *unhealthy* | contraseña cambiada en `.env` sin recrear el volumen | restaurar la contraseña original o reinstalar la BD |
+| Las imágenes no cargan | volumen `./data` sin permisos | `sudo chown -R 10001:10001 data` |
+| La búsqueda externa falla | sin salida a Internet o límite de GBIF | la app sigue funcionando con datos locales; revisa Ajustes |
+| «Token de API no válido» | `API_TOKEN` definido | Ajustes → Acceso y pega el token |
+
+---
+
+## 8. Acceso remoto con Tailscale
+
+El LXC ya usa Tailscale. Con la app escuchando en `0.0.0.0:8080`, basta abrir
+`http://<IP-tailscale-del-LXC>:8080`.
+
+Recomendaciones:
+
+- No publiques el puerto en el router.
+- Si quieres HTTPS: `tailscale serve --bg 8080` y usa el nombre `.ts.net` que te da.
+- Opcionalmente, restringe el acceso con las ACL de Tailscale a tu propio dispositivo.
+
+---
+
+## 9. Claves de API
+
+| Variable | Cómo obtenerla | ¿Imprescindible? |
+|---|---|---|
+| `EBIRD_API_KEY` | https://ebird.org/api/keygen (gratis) | No |
+| `API_TOKEN` | `openssl rand -hex 24` | Recomendado |
+| IUCN | requiere acuerdo con IUCN | No (no integrada) |
+
+Tras cambiar `.env`: `docker compose up -d` (recrea solo lo necesario).

@@ -1,0 +1,120 @@
+# ============================================================
+#  Biliscout — Pokédex personal de naturaleza
+#  Despliegue en un contenedor LXC de Proxmox con Docker.
+#
+#  Acceso:  http://IP_DEL_SERVIDOR:8080
+#  (también por Tailscale: http://IP_TAILSCALE:8080)
+#  No se abre ningún puerto hacia Internet.
+# ============================================================
+name: biliscout
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: biliscout-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-biliscout}
+      POSTGRES_USER: ${POSTGRES_USER:-biliscout}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}
+      # Ajustes conservadores para un LXC doméstico.
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./backups:/backups
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-biliscout} -d ${POSTGRES_DB:-biliscout}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - internal
+    # Sin puertos publicados: la base solo es accesible desde la red interna.
+
+  backend:
+    build:
+      context: ./backend
+    image: biliscout-backend:local
+    container_name: biliscout-backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-biliscout}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-biliscout}
+      DATA_DIR: /app/data
+      MEDIA_DIR: /app/data/media
+      BACKUP_DIR: /app/data/backups
+      APP_NAME: ${APP_NAME:-Biliscout}
+      API_TOKEN: ${API_TOKEN:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      HOME_REGION: ${HOME_REGION:-Asturias}
+      HOME_COUNTRY: ${HOME_COUNTRY:-España}
+      ENABLE_EXTERNAL_LOOKUP: ${ENABLE_EXTERNAL_LOOKUP:-true}
+      EBIRD_API_KEY: ${EBIRD_API_KEY:-}
+      MAX_IMAGE_MB: ${MAX_IMAGE_MB:-25}
+      DEBUG: ${DEBUG:-false}
+      TZ: ${TZ:-Europe/Madrid}
+    volumes:
+      # Persistencia real: imágenes, exportaciones y copias.
+      - ./data:/app/data
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  frontend:
+    build:
+      context: ./frontend
+    image: biliscout-frontend:local
+    container_name: biliscout-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      # Único puerto expuesto. Cámbialo en .env si lo necesitas.
+      - "${APP_PORT:-8080}:80"
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # -------- Copias de seguridad programadas (opcional pero incluido) --------
+  backup:
+    image: postgres:16-alpine
+    container_name: biliscout-backup
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGDATABASE: ${POSTGRES_DB:-biliscout}
+      PGUSER: ${POSTGRES_USER:-biliscout}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-30}
+      TZ: ${TZ:-Europe/Madrid}
+    volumes:
+      - ./backups:/backups
+      - ./scripts/backup.sh:/backup.sh:ro
+    entrypoint: ["/bin/sh", "/backup.sh"]
+    networks:
+      - internal
+
+volumes:
+  pgdata:
+    driver: local
+
+networks:
+  internal:
+    driver: bridge
