@@ -1,0 +1,190 @@
+"""Gestión de imágenes: guardado en volumen persistente + miniaturas.
+
+Reglas:
+  * Nada se guarda en servicios externos.
+  * Solo se aceptan imágenes reales (validación por Pillow, no por extensión).
+  * Se generan miniaturas WebP para rendimiento.
+  * Borrar una imagen borra también su miniatura del disco.
+"""
+from __future__ import annotations
+
+import io
+import logging
+import uuid
+from pathlib import Path
+
+from PIL import Image, ImageOps, UnidentifiedImageError
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..config import settings
+from ..models import ImageAsset
+
+log = logging.getLogger("biliscout.images")
+
+ALLOWED = {"image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "image/tiff"}
+EXT = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp", "GIF": ".gif", "AVIF": ".avif", "TIFF": ".tiff"}
+
+
+class ImageError(Exception):
+    pass
+
+
+def media_root() -> Path:
+    root = Path(settings.media_dir)
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def _save_file(data: bytes, filename: str) -> None:
+    path = media_root() / filename
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+
+def store_image(
+    db: Session,
+    species_id: int,
+    data: bytes,
+    original_name: str,
+    *,
+    kind: str = "personal",
+    caption: str | None = None,
+    author: str | None = None,
+    license: str | None = None,
+    is_primary: bool = False,
+    taken_at=None,
+) -> ImageAsset:
+    if not data:
+        raise ImageError("El archivo está vacío.")
+    if len(data) > settings.max_image_mb * 1024 * 1024:
+        raise ImageError(f"La imagen supera el límite de {settings.max_image_mb} MB.")
+
+    try:
+        with Image.open(io.BytesIO(data)) as probe:
+            probe.verify()
+        with Image.open(io.BytesIO(data)) as img:
+            img_format = (img.format or "JPEG").upper()
+            img = ImageOps.exif_transpose(img)
+            width, height = img.size
+            if width * height > 80_000_000:
+                raise ImageError("Imagen demasiado grande (más de 80 megapíxeles).")
+
+            ext = EXT.get(img_format, ".jpg")
+            stem = uuid.uuid4().hex
+            subdir = f"species/{species_id}"
+            main_name = f"{subdir}/{stem}{ext}"
+            thumb_name = f"{subdir}/{stem}_thumb.webp"
+
+            if img_format in ("JPEG", "WEBP") and ext in (".jpg", ".webp"):
+                out = img if img.mode in ("RGB", "L") else img.convert("RGB")
+                buf = io.BytesIO()
+                out.save(buf, format="JPEG" if ext == ".jpg" else "WEBP",
+                         quality=92, optimize=True)
+                _save_file(buf.getvalue(), main_name)
+                mime = "image/jpeg" if ext == ".jpg" else "image/webp"
+            else:
+                _save_file(data, main_name)
+                mime = f"image/{ext.lstrip('.').replace('jpg', 'jpeg').replace('tiff', 'tiff')}"
+
+            thumb = img.copy()
+            thumb.thumbnail((settings.thumbnail_size, settings.thumbnail_size), Image.LANCZOS)
+            if thumb.mode not in ("RGB", "RGBA"):
+                thumb = thumb.convert("RGB")
+            tbuf = io.BytesIO()
+            thumb.save(tbuf, format="WEBP", quality=82, method=4)
+            _save_file(tbuf.getvalue(), thumb_name)
+    except UnidentifiedImageError as exc:
+        raise ImageError("El archivo no es una imagen válida.") from exc
+    except ImageError:
+        raise
+    except Exception as exc:  # pragma: no cover
+        log.exception("fallo procesando imagen")
+        raise ImageError("No se pudo procesar la imagen.") from exc
+
+    asset = ImageAsset(
+        species_id=species_id,
+        kind=kind,
+        filename=main_name,
+        thumb_filename=thumb_name,
+        mime=mime,
+        width=width,
+        height=height,
+        size_bytes=len(data),
+        caption=caption,
+        author=author,
+        license=license,
+        taken_at=taken_at,
+        is_primary=is_primary,
+    )
+    db.add(asset)
+    db.flush()
+
+    if kind == "illustration":
+        # Solo una ilustración principal por especie.
+        for other in db.execute(
+            select(ImageAsset).where(
+                ImageAsset.species_id == species_id,
+                ImageAsset.kind == "illustration",
+                ImageAsset.id != asset.id,
+            )
+        ).scalars():
+            other.is_primary = False
+        asset.is_primary = True
+    elif is_primary:
+        for other in db.execute(
+            select(ImageAsset).where(
+                ImageAsset.species_id == species_id,
+                ImageAsset.kind.in_(("personal", "additional")),
+                ImageAsset.id != asset.id,
+            )
+        ).scalars():
+            other.is_primary = False
+    db.flush()
+    return asset
+
+
+def delete_image(db: Session, asset: ImageAsset) -> None:
+    for name in (asset.filename, asset.thumb_filename):
+        if not name:
+            continue
+        path = media_root() / name
+        try:
+            if path.exists():
+                path.unlink()
+        except OSError:  # pragma: no cover
+            log.warning("no se pudo borrar %s", path)
+    db.delete(asset)
+    db.flush()
+
+
+def set_primary(db: Session, asset: ImageAsset) -> None:
+    asset.is_primary = True
+    if asset.kind == "illustration":
+        condition = ImageAsset.kind == "illustration"
+    else:
+        condition = ImageAsset.kind.in_(("personal", "additional"))
+    for other in db.execute(
+        select(ImageAsset).where(
+            ImageAsset.species_id == asset.species_id, condition, ImageAsset.id != asset.id
+        )
+    ).scalars():
+        other.is_primary = False
+    db.flush()
+
+
+def url_for(asset: ImageAsset | None) -> tuple[str | None, str | None]:
+    if not asset:
+        return None, None
+    return f"/media/{asset.filename}", (f"/media/{asset.thumb_filename}" if asset.thumb_filename else None)
+
+
+def main_image(images: list[ImageAsset]) -> ImageAsset | None:
+    """Ilustración principal si existe; si no, foto principal; si no, la primera."""
+    illustrations = [i for i in images if i.kind == "illustration"]
+    if illustrations:
+        return next((i for i in illustrations if i.is_primary), illustrations[0])
+    photos = [i for i in images if i.kind != "illustration"]
+    if photos:
+        return next((i for i in photos if i.is_primary), photos[0])
+    return images[0] if images else None

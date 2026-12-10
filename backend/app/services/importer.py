@@ -1,0 +1,295 @@
+"""Importación desde fuentes externas.
+
+Garantías:
+  * Solo se escriben campos que la fuente ha devuelto realmente.
+  * Cada campo escrito queda registrado en `species_field_sources` con su
+    origen, URL, licencia y fecha.
+  * Un campo marcado como manual NUNCA se sobrescribe.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..config import settings
+from ..models import (
+    ConservationStatus,
+    DistributionData,
+    Species,
+    SpeciesExternalId,
+    SpeciesFieldSource,
+)
+from . import external
+from . import species_service
+
+log = logging.getLogger("biliscout.importer")
+
+SOURCE_META = {
+    "gbif": {
+        "name": "GBIF — Global Biodiversity Information Facility",
+        "homepage": "https://www.gbif.org",
+        "license": "CC BY 4.0 / licencias por dataset",
+        "attribution": "Datos de GBIF.org",
+        "terms_url": "https://www.gbif.org/terms",
+    },
+    "ebird": {
+        "name": "eBird — Cornell Lab of Ornithology",
+        "homepage": "https://ebird.org",
+        "license": "eBird Terms of Use",
+        "attribution": "eBird Basic Dataset, Cornell Lab of Ornithology",
+        "terms_url": "https://www.birds.cornell.edu/home/terms-of-use/",
+    },
+    "wikipedia": {
+        "name": "Wikipedia",
+        "homepage": "https://es.wikipedia.org",
+        "license": "CC BY-SA 4.0",
+        "attribution": "Wikipedia, la enciclopedia libre",
+        "terms_url": "https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use",
+    },
+    "iucn": {
+        "name": "IUCN Red List",
+        "homepage": "https://www.iucnredlist.org",
+        "license": "IUCN Terms of Use",
+        "attribution": "The IUCN Red List of Threatened Species",
+        "terms_url": "https://www.iucnredlist.org/terms-of-use",
+    },
+}
+
+
+def preview_gbif(db: Session, gbif_key: str) -> dict:
+    data = external.gbif_species(db, gbif_key)
+    fields: dict = {
+        "scientific_name": data.get("scientific_name") or data.get("canonical_name"),
+        "canonical_name": data.get("canonical_name"),
+        "name_es": data.get("name_es"),
+        "name_en": data.get("name_en"),
+        "family_name": data.get("family"),
+        "order_name": data.get("order"),
+        "class_name": data.get("class"),
+        "phylum_name": data.get("phylum"),
+        "kingdom_name": data.get("kingdom"),
+        "genus": data.get("genus"),
+        "rank": data.get("rank") or "SPECIES",
+    }
+
+    warnings: list[str] = []
+    missing: list[str] = []
+
+    # Wikipedia como información secundaria (descripción divulgativa)
+    query_title = data.get("scientific_name") or ""
+    if settings.enable_external_lookup:
+        wiki = external.wikipedia_summary(db, "es", query_title)
+        if wiki and wiki.get("text"):
+            fields["description"] = wiki["text"].strip()
+            fields.setdefault("_wiki_url", wiki.get("url"))
+            warnings.append(
+                "La descripción proviene de Wikipedia (información secundaria, CC BY-SA). "
+                "Revísala antes de guardarla."
+            )
+        else:
+            missing.append("description")
+
+    for required in ("name_es", "name_en", "description", "family_name"):
+        if not fields.get(required):
+            missing.append(required)
+
+    field_sources = []
+    for name, value in fields.items():
+        if name.startswith("_") or value in (None, ""):
+            continue
+        src = "wikipedia" if name == "description" else "gbif"
+        field_sources.append(
+            {
+                "field_name": name,
+                "source": src,
+                "source_url": data.get("url") if src == "gbif" else fields.get("_wiki_url"),
+                "license": "CC BY 4.0" if src == "gbif" else "CC BY-SA 4.0",
+                "fetched_at": datetime.now(timezone.utc),
+                "is_manual": False,
+            }
+        )
+    fields.pop("_wiki_url", None)
+
+    return {
+        "source": "gbif",
+        "external_id": str(gbif_key),
+        "fields": {k: v for k, v in fields.items() if v not in (None, "")},
+        "field_sources": field_sources,
+        "warnings": warnings
+        + [
+            "GBIF no aporta textos de hábitat, alimentación o comportamiento: esos campos "
+            "quedan vacíos y pueden completarse a mano."
+        ],
+        "missing": missing,
+        "scientific_name": fields.get("scientific_name"),
+        "external_ids": [
+            {
+                "source": "gbif",
+                "external_id": str(gbif_key),
+                "url": data.get("url"),
+            }
+        ],
+    }
+
+
+def preview_ebird(db: Session, species_code: str) -> dict:
+    if not external.ebird_enabled():
+        raise external.SourceAvailable("ebird")
+    records = external.ebird_taxonomy(db, species_code, limit=1)
+    if not records:
+        raise external.ExternalError("ebird", "código de especie no encontrado")
+    rec = records[0]
+    fields = {
+        "scientific_name": rec.get("scientific_name"),
+        "name_es": rec.get("name_es"),
+        "name_en": rec.get("name_en"),
+        "family_name": rec.get("family"),
+        "order_name": rec.get("order"),
+        "class_name": "Aves",
+        "rank": "SPECIES",
+    }
+    field_sources = [
+        {
+            "field_name": k,
+            "source": "ebird",
+            "source_url": rec.get("url"),
+            "license": external.EBIRD_LICENSE,
+            "fetched_at": datetime.now(timezone.utc),
+            "is_manual": False,
+        }
+        for k, v in fields.items()
+        if v not in (None, "")
+    ]
+    return {
+        "source": "ebird",
+        "external_id": species_code,
+        "fields": {k: v for k, v in fields.items() if v not in (None, "")},
+        "field_sources": field_sources,
+        "warnings": ["eBird aporta taxonomía y nombres; la descripción debe importarse de GBIF/Wikipedia."],
+        "missing": ["description"],
+        "scientific_name": fields.get("scientific_name"),
+        "external_ids": [
+            {"source": "ebird", "external_id": species_code, "url": rec.get("url")}
+        ],
+    }
+
+
+def apply_import(
+    db: Session,
+    species: Species,
+    fields: dict,
+    field_sources: list[dict],
+    external_ids: list[dict],
+) -> list[str]:
+    """Escribe en la especie los campos importados que NO estén editados a mano."""
+    skipped: list[str] = []
+    for name, value in fields.items():
+        if value in (None, ""):
+            continue
+        if not hasattr(species, name):
+            continue
+        if species_service.is_manual_field(db, species.id, name):
+            skipped.append(name)
+            continue
+        setattr(species, name, value)
+
+    if fields.get("class_name") and not species.group_id:
+        gid = species_service.group_id_from_taxonomy(db, fields["class_name"])
+        if gid:
+            species.group_id = gid
+    if fields.get("family_name"):
+        fam = species_service.resolve_family(db, fields["family_name"], species.group_id)
+        if fam:
+            species.family_id = fam.id
+
+    for src in field_sources:
+        row = db.execute(
+            select(SpeciesFieldSource).where(
+                SpeciesFieldSource.species_id == species.id,
+                SpeciesFieldSource.field_name == src["field_name"],
+            )
+        ).scalar_one_or_none()
+        if row is None:
+            db.add(SpeciesFieldSource(species_id=species.id, **src))
+        elif not row.is_manual:
+            for k, v in src.items():
+                setattr(row, k, v)
+
+    for ext in external_ids:
+        row = db.execute(
+            select(SpeciesExternalId).where(
+                SpeciesExternalId.species_id == species.id,
+                SpeciesExternalId.source == ext["source"],
+            )
+        ).scalar_one_or_none()
+        if row is None:
+            db.add(SpeciesExternalId(species_id=species.id, **ext))
+        else:
+            row.external_id = ext["external_id"]
+            row.url = ext.get("url")
+    db.flush()
+    return skipped
+
+
+def refresh_external_data(db: Session, species: Species) -> dict:
+    """Re-descarga datos externos respetando los campos manuales."""
+    gbif_row = db.execute(
+        select(SpeciesExternalId).where(
+            SpeciesExternalId.species_id == species.id, SpeciesExternalId.source == "gbif"
+        )
+    ).scalar_one_or_none()
+    result = {"updated_fields": [], "skipped_manual": [], "errors": []}
+    if gbif_row:
+        try:
+            preview = preview_gbif(db, gbif_row.external_id)
+            skipped = apply_import(
+                db, species, preview["fields"], preview["field_sources"], preview["external_ids"]
+            )
+            result["updated_fields"] = [
+                k for k in preview["fields"] if k not in skipped
+            ]
+            result["skipped_manual"] = skipped
+        except external.ExternalError as exc:
+            result["errors"].append({"source": "gbif", "message": exc.message})
+    else:
+        result["errors"].append(
+            {"source": "gbif", "message": "La especie no tiene identificador GBIF asociado."}
+        )
+
+    # Distribución: puntos de observación reales (nunca polígonos inventados)
+    if gbif_row:
+        try:
+            import json
+
+            fc = external.gbif_occurrence_points(db, gbif_row.external_id, country="ES")
+            if fc and fc.get("features"):
+                existing = db.execute(
+                    select(DistributionData).where(
+                        DistributionData.species_id == species.id,
+                        DistributionData.kind == "occurrence_points",
+                        DistributionData.source == "gbif",
+                    )
+                ).scalar_one_or_none()
+                if existing:
+                    existing.geometry = fc
+                    existing.fetched_at = datetime.now(timezone.utc)
+                else:
+                    db.add(
+                        DistributionData(
+                            species_id=species.id,
+                            source="gbif",
+                            kind="occurrence_points",
+                            geometry=fc,
+                            source_url=fc.get("source_url"),
+                            license=fc.get("license"),
+                            is_occurrence_points=True,
+                            description="Puntos de observación de GBIF (no es el área de distribución).",
+                        )
+                    )
+        except external.ExternalError as exc:
+            result["errors"].append({"source": "gbif", "message": exc.message})
+    db.flush()
+    return result

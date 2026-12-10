@@ -1,0 +1,65 @@
+"""Configuración central de Biliscout.
+
+Todas las claves sensibles llegan por variables de entorno (nunca en el código).
+"""
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    # El nombre era provisional en el encargo: se puede cambiar con APP_NAME.
+    app_name: str = "Biliscout"
+    app_version: str = "1.0.0"
+    debug: bool = False
+
+    # Datos
+    database_url: str = "sqlite:///./data/biliscout.db"
+    data_dir: Path = Path("./data")
+    media_dir: Path = Path("./data/media")
+    backup_dir: Path = Path("./data/backups")
+
+    # Seguridad: si se define, todas las peticiones /api requieren Bearer token.
+    api_token: str | None = None
+    cors_origins: str = "*"
+
+    # Región de referencia (rareza regional). Asturias por defecto.
+    home_region: str = "Asturias"
+    home_country: str = "España"
+    home_lat: float = 43.36
+    home_lon: float = -5.84
+
+    # Integraciones externas (opcionales: la app funciona sin ellas)
+    gbif_api_url: str = "https://api.gbif.org/v1"
+    gbif_user_agent: str = "Biliscout/1.0 (personal nature Pokedex)"
+    ebird_api_key: str | None = None
+    ebird_api_url: str = "https://api.ebird.org/v2"
+    wikipedia_api_url: str = "https://es.wikipedia.org/w/api.php"
+    wikidata_api_url: str = "https://www.wikidata.org/w/api.php"
+    enable_external_lookup: bool = True
+    external_timeout_seconds: float = 12.0
+    external_cache_hours: int = 24
+
+    # Imágenes
+    max_image_mb: int = 25
+    thumbnail_size: int = 480
+
+    # Cliente offline
+    sync_max_batch: int = 200
+
+    @property
+    def cors_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()

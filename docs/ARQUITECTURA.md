@@ -1,0 +1,126 @@
+# Decisiones de arquitectura
+
+Documento breve de *por qué* está construido así. El encargo pedía explícitamente
+justificar las decisiones y no sobrecomplicar.
+
+---
+
+## 1. Stack
+
+| Capa | Elección | Motivo |
+|---|---|---|
+| Frontend | React 19 + TypeScript + Vite | El stack propuesto en el encargo; rápido de compilar y mantener. |
+| Estilos | CSS propio con variables | Sin dependencias de framework: control total del look naturalista, tema claro/oscuro con una sola variable, menos peso y menos roturas. |
+| Estado de datos | hooks + cliente `fetch` propio | Para una app de un usuario no hace falta Redux/React Query; el cliente ya gestiona caché offline. |
+| Mapas | Leaflet + OpenStreetMap | Requisito. Sin clave ni cuota de proveedor. |
+| Offline | Workbox (SW) + Dexie (IndexedDB) | Servicio de caché de assets + cola persistente de escritura. |
+| Backend | FastAPI + SQLAlchemy 2 + Pydantic | Tipado, validación y documentación automática (`/docs`). |
+| BD | PostgreSQL 16 | Requisito. JSONB útil para geometría y evidencias. |
+| Imágenes | Pillow | Redimensionado y miniaturas sin servicios externos. |
+| Proxy | nginx | Mismo origen ⇒ sin CORS, y sirve la PWA. |
+
+### Descartado a propósito
+
+- **Redis/Celery**: no hay tareas en segundo plano críticas. La caché vive en la BD.
+- **Alembic (migraciones)**: aplicación personal, un solo desarrollador; la creación
+  idempotente de esquema es suficiente y reduce piezas. Se puede añadir sin refactor.
+- **Autenticación multiusuario**: el encargo pide un único usuario. Un token opcional
+  cubre el caso de red compartida.
+- **Almacenamiento de imágenes en la BD**: los ficheros en volumen son más baratos de
+  respaldar y sirven directamente por nginx.
+
+---
+
+## 2. Principio rector: no inventar datos
+
+Es el requisito más repetido del encargo y ha condicionado el diseño:
+
+1. **Nadie escribe en `species` sin pasar por la capa de servicio**, que registra en
+   `species_field_sources` de dónde salió cada campo.
+2. **`is_manual` es sagrado.** Un refresco de APIs recorre los campos y salta los
+   marcados a mano (`importer.apply_import`). Está cubierto por pruebas.
+3. **La rareza sin datos es `not_calculable`, con categoría `NULL`.** No se rellena con
+   una suposición. Los umbrales están en código, documentados y ordenados, no son una
+   caja negra.
+4. **Los puntos de observación de GBIF se etiquetan como observaciones**, nunca como
+   área de distribución. Si no hay polígonos de una fuente fiable, la sección de
+   distribución muestra un aviso explícito.
+5. **Wikipedia va marcada** como información secundaria, con su licencia CC BY-SA.
+6. **No hay generación de imágenes.** La ilustración es siempre un fichero que sube el
+   usuario.
+
+---
+
+## 3. Rareza: cómo se calcula
+
+```
+regional_score  ← registros GBIF del país/región de referencia
+                  + presencia en el último año (si 0 ⇒ un nivel más raro)
+                  + nº de meses con registros (≤2 ⇒ un nivel más raro)
+global_score    ← registros GBIF mundiales (escala logarítmica)
+
+efectiva = round(regional_idx · 0.65 + global_idx · 0.35)
+```
+
+- Escala logarítmica: la diferencia entre 10 y 100 registros importa; entre 1 M y 2 M, no.
+- La **regional pesa más** porque una especie común en Europa puede ser excepcional en
+  Asturias, que es justo lo que el encargo pedía distinguir.
+- Si solo hay una de las dos señales: `provisional`. Si hay categoría regional pero no
+  global, se usa la regional y se avisa. Si solo hay global: **no se asigna categoría**,
+  porque no responde a la pregunta real.
+- El ajuste manual se guarda en la misma fila: `regional_category` mantiene el cálculo,
+  `manual_category` la decisión humana, `effective_category` lo que se muestra.
+
+---
+
+## 4. Offline: tres capas y una regla
+
+| Capa | Qué resuelve |
+|---|---|
+| Service worker | La app carga sin red; teselas e imágenes ya vistas también. |
+| `api.ts` | Si `fetch` falla, devuelve la copia de IndexedDB. |
+| Outbox | Si la escritura falla por red, se persiste y se reintenta. |
+
+**Regla:** toda operación offline lleva `operation_id`. El servidor la guarda en
+`sync_queue` y responde `duplicate` si la repite. Sin esto, un reintento tras un corte a
+mitad de petición duplicaría descubrimientos, que es exactamente el fallo grave que el
+encargo pide evitar.
+
+**Distinción explícita** que pedía el encargo:
+- *Sincronización local → servidor*: automática, con cola.
+- *Actualización de APIs externas*: **manual** (botón «Actualizar datos» en cada ficha).
+  Así una API lenta o caída nunca bloquea el registro de un descubrimiento.
+
+---
+
+## 5. Imágenes
+
+- Validación con Pillow (no por extensión): un `.png` corrupto se rechaza.
+- EXIF se respeta al orientar (`exif_transpose`) y se descarta al recomprimir: evita
+  fotos giradas y elimina metadatos sensibles (GPS) sin pedirlo.
+- Miniaturas WebP de 480 px: la Pokédex con 250 tarjetas carga ~20× menos datos.
+- Nombres UUID en disco: sin colisiones, sin nombres con acentos, sin filtrar el nombre
+  original del fichero.
+- Borrar una imagen borra sus dos ficheros: nunca quedan huérfanos.
+
+---
+
+## 6. Rendimiento
+
+- Índices en `scientific_name`, `name_es`, `discovered`, `rarity_category`, fechas.
+- La Pokédex pide 24 elementos por página y las miniaturas son WebP.
+- El dashboard hace un puñado de agregados SQL, no carga la colección en memoria.
+- El mapa pide puntos ligeros (sin geometría completa de la especie).
+
+---
+
+## 7. Lo que falta / siguientes pasos razonables
+
+| Pendiente | Nota |
+|---|---|
+| Integración IUCN | Requiere clave/acuerdo; hoy el estado se introduce a mano. |
+| Polígonos de distribución | GBIF no los da para todas las especies; eBird los tiene tras registro. Se dibujarán cuando haya fuente fiable. |
+| Migraciones Alembic | Solo si el esquema empieza a cambiar con datos reales. |
+| Edición de descubrimientos desde la UI | La API ya lo soporta (`PATCH /api/discoveries/{id}`); falta el formulario. |
+| Pruebas de UI automatizadas | Hoy hay 49 pruebas de backend + `tsc` y build del frontend. |
+| Notificaciones de especies nuevas | Sin valor real sin fuente de avistamientos locales. |

@@ -1,0 +1,34 @@
+# --- entorno
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# --- datos persistentes (viven en el servidor, no en git)
+data/
+backups/
+!scripts/
+*.db
+*.sqlite3
+*.dump
+*.sql
+
+# --- frontend
+node_modules/
+frontend/dist/
+frontend/dev-dist/
+.vite/
+*.local
+
+# --- sistema
+.DS_Store
+Thumbs.db
+*.log
