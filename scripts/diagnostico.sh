@@ -59,7 +59,8 @@ fi
 echo
 
 echo "2) DNS"
-for host in pypi.org files.pythonhosted.org registry.npmjs.org github.com; do
+for host in pypi.org files.pythonhosted.org registry.npmjs.org github.com \
+            api.gbif.org es.wikipedia.org; do
     if getent hosts "$host" >/dev/null 2>&1; then
         ok "$host"
     else
@@ -74,6 +75,13 @@ probe "https://pypi.org/simple/fastapi/" "PyPI (índice simple)" || pypi_ok=0
 probe "https://files.pythonhosted.org/" "files.pythonhosted.org" || true
 probe "https://registry.npmjs.org/react" "npm registry" || true
 probe "https://github.com/" "GitHub" || true
+echo
+
+echo "3 bis) Fuentes científicas (de aquí salen los datos de las especies)"
+# Sin esto la app funciona, pero las fichas se rellenan a mano.
+probe "https://api.gbif.org/v1/species/suggest?q=picus&limit=1" "GBIF (taxonomía)" || true
+probe "https://es.wikipedia.org/w/api.php?action=query&format=json&titles=Pito%20real&prop=extracts&exintro=1&explaintext=1" \
+    "Wikipedia en español (descripciones)" || true
 echo
 
 echo "4) IPv6 (causa habitual de que solo PyPI falle)"

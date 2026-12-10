@@ -179,8 +179,10 @@ def gbif_species(db: Session, gbif_key: str) -> dict:
             if lang.startswith("eng") and not result.get("name_en"):
                 result["name_en"] = n.get("vernacularName")
         result["vernacular_count"] = len(names)
-    except ExternalError:
+    except ExternalError as exc:
+        # Se distingue "no hay nombres vulgares" de "no se pudo preguntar".
         result["vernacular_count"] = 0
+        result["vernacular_error"] = exc.message
     try:
         syn = fetch_json(
             db, "gbif", f"{settings.gbif_api_url}/species/{gbif_key}/synonyms", {"limit": 50}
@@ -343,7 +345,9 @@ def ebird_region_species(db: Session, region: str):
 WIKIPEDIA_LICENSE = "Wikipedia — CC BY-SA 4.0"
 
 
-def wikipedia_summary(db: Session, lang: str, title: str) -> dict | None:
+def wikipedia_summary(
+    db: Session, lang: str, title: str, *, raise_on_error: bool = False
+) -> dict | None:
     """Resumen divulgativo de Wikipedia (información secundaria, nunca única fuente).
 
     Se usa la API de acción oficial (w/api.php) porque es estable y devuelve el
@@ -367,6 +371,10 @@ def wikipedia_summary(db: Session, lang: str, title: str) -> dict | None:
             },
         )
     except ExternalError:
+        # Por defecto se degrada a "sin descripción" (la app sigue funcionando),
+        # pero quien quiera informar del motivo pide la excepción.
+        if raise_on_error:
+            raise
         return None
     if not payload:
         return None

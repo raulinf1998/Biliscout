@@ -446,7 +446,27 @@ docker compose down                  # parar todo (los datos se conservan)
 | `db` en *unhealthy* | contraseña cambiada en `.env` sin recrear el volumen | restaurar la contraseña original o reinstalar la BD |
 | Las imágenes no cargan | volumen `./data` sin permisos | `sudo chown -R 10001:10001 data` |
 | La búsqueda externa falla | sin salida a Internet o límite de GBIF | la app sigue funcionando con datos locales; revisa Ajustes |
+| «La fuente no aporta descripción / nombre en español» | GBIF o Wikipedia no responden desde el LXC | `sh scripts/diagnostico.sh` → sección *3 bis*; si sale ✗, la red bloquea esas APIs. La app es 100 % usable creando y editando a mano |
 | «Token de API no válido» | `API_TOKEN` definido | Ajustes → Acceso y pega el token |
+
+### Si el LXC no llega a GBIF o Wikipedia
+
+La app está pensada para funcionar sin esas fuentes: la ficha se crea a mano y
+se edita campo a campo. Si quieres recuperar el autocompletado:
+
+1. Comprueba el alcance real:
+   ```bash
+   sh scripts/diagnostico.sh          # mira la sección «3 bis) Fuentes científicas»
+   ```
+2. Si GBIF responde pero Wikipedia no (o al revés), no es un fallo de Biliscout.
+3. Salidas habituales en un LXC doméstico:
+   - DNS del contenedor: `getent hosts api.gbif.org` debe devolver IP. Si no,
+     añade `lxc.custom` o usa DNS públicos en `/etc/resolv.conf`.
+   - Filtrado por Pi-hole / AdGuard / firewall del router: añade excepciones
+     para `api.gbif.org`, `es.wikipedia.org`, `api.ebird.org`.
+   - IPv6 roto: ver §6 bis (IPv6/MTU); afecta igual a estas APIs.
+4. Tras arreglar la red no hace falta reinstalar nada: los datos ya importados
+   se quedan y las próximas altas volverán a rellenarse solas.
 
 ---
 

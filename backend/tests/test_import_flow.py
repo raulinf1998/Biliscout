@@ -214,3 +214,79 @@ def test_refresco_no_reescribe_la_identidad(db, monkeypatch):
     assert sp.canonical_name == name
     assert "scientific_name" in skipped
     assert "canonical_name" in skipped
+
+
+# ---------------------------------------------------------------------------
+# Aviso «Campos no disponibles»: sin duplicados y con motivo comprensible.
+# ---------------------------------------------------------------------------
+def _fake_fetch_wiki(case: dict):
+    def fetch(db, source, url, params=None, **kwargs):
+        if case.get("wiki_url"):
+            return _fake_fetch(db, source, url, params, **kwargs)
+        if source == "wikipedia":
+            title = (params or {}).get("titles")
+            if title in case.get("wiki_fails_for", []):
+                raise external.ExternalError("wikipedia", "sin conexión con la fuente externa")
+            if title in case.get("wiki_ok_for", []):
+                return {"query": {"pages": {"1": {"title": title, "extract": "Texto de " + title}}}}
+            return {"query": {"pages": {"-1": {"missing": ""}}}}
+        return _fake_fetch(db, source, url, params, **kwargs)
+
+    return fetch
+
+
+def _preview_gbif_sin_vernaculos(db) -> dict:
+    return importer.preview_gbif(db, "2494000")
+
+
+def test_missing_no_repite_campos(db, monkeypatch):
+    monkeypatch.setattr(external, "fetch_json", _fake_fetch_wiki({}))
+    monkeypatch.setattr(config.settings, "enable_external_lookup", True)
+    preview = _preview_gbif_sin_vernaculos(db)
+    assert len(preview["missing"]) == len(set(preview["missing"])), preview["missing"]
+    assert "description" in preview["missing"]
+    assert "name_en" in preview["missing"]
+
+
+def test_aviso_explica_que_wikipedia_fallo(db, monkeypatch):
+    monkeypatch.setattr(
+        external, "fetch_json", _fake_fetch_wiki({"wiki_fails_for": ["Picus viridis"]})
+    )
+    monkeypatch.setattr(config.settings, "enable_external_lookup", True)
+    preview = _preview_gbif_sin_vernaculos(db)
+    joined = " ".join(preview["warnings"])
+    assert "No se pudo consultar Wikipedia" in joined
+    assert "descripción" in joined
+    assert "wikipedia:" not in joined  # nada de prefijos técnicos en el texto
+
+
+def test_descripcion_por_nombre_vulgar_cuando_falla_el_cientifico(db, monkeypatch):
+    """es.wikipedia suele titular los artículos con el nombre común."""
+    monkeypatch.setattr(
+        external,
+        "fetch_json",
+        _fake_fetch_wiki({"wiki_fails_for": ["Picus viridis"], "wiki_ok_for": ["Pito real"]}),
+    )
+    monkeypatch.setattr(config.settings, "enable_external_lookup", True)
+    preview = _preview_gbif_sin_vernaculos(db)
+    assert preview["fields"].get("description") == "Texto de Pito real"
+    src = [f for f in preview["field_sources"] if f["field_name"] == "description"][0]
+    assert src["source"] == "wikipedia"
+    assert "Pito_real" in src["source_url"]
+
+
+def test_nombres_vulgares_caidos_se_avisan(db, monkeypatch):
+    """Si falla la consulta de nombres vulgares, se dice, no se inventa."""
+
+    def fetch(db_, source, url, params=None, **kwargs):
+        if url.endswith("/vernacularNames"):
+            raise external.ExternalError("gbif", "sin conexión con la fuente externa")
+        return _fake_fetch_wiki({})(db_, source, url, params, **kwargs)
+
+    monkeypatch.setattr(external, "fetch_json", fetch)
+    monkeypatch.setattr(config.settings, "enable_external_lookup", True)
+    preview = importer.preview_gbif(db, "2494000")
+    joined = " ".join(preview["warnings"])
+    assert "nombres vulgares" in joined
+    assert "name_es" in preview["missing"]
+    assert not preview["fields"].get("name_es")

@@ -12,6 +12,22 @@ import { useEffect } from "react";
 
 type Mode = "search" | "manual";
 
+// Los nombres técnicos del backend no se enseñan nunca al usuario.
+const FIELD_LABELS: Record<string, string> = {
+  name_es: "nombre en español",
+  name_en: "nombre en inglés",
+  description: "descripción",
+  family_name: "familia",
+  order_name: "orden",
+  class_name: "clase",
+  phylum_name: "filo",
+  kingdom_name: "reino",
+  genus: "género",
+  rank: "rango taxonómico",
+  scientific_name: "nombre científico",
+  canonical_name: "nombre canónico",
+};
+
 export function AddSpecies() {
   const navigate = useNavigate();
   const [mode, setMode] = useState<Mode>("search");
@@ -235,7 +251,9 @@ export function AddSpecies() {
                   <div className="stack gap-6" style={{ marginTop: 10 }}>
                     {Object.entries(preview.fields).map(([k, v]) => (
                       <div key={k} className="row-between" style={{ fontSize: 12, alignItems: "flex-start", gap: 12 }}>
-                        <span className="muted" style={{ flex: "none", minWidth: 100 }}>{k}</span>
+                        <span className="muted" style={{ flex: "none", minWidth: 100 }}>
+                          {FIELD_LABELS[k] ?? k}
+                        </span>
                         <span style={{ textAlign: "right", color: "var(--ink-2)", maxWidth: "60%" }} className="clamp-2">
                           {String(v).slice(0, 160)}
                         </span>
@@ -253,9 +271,11 @@ export function AddSpecies() {
 
                   {preview.missing?.length > 0 && (
                     <Notice tone="warn">
-                      Campos no disponibles en la fuente:{" "}
-                      <strong>{preview.missing.join(", ")}</strong>. Podrás completarlos a mano tras
-                      importar.
+                      La fuente no aporta{" "}
+                      <strong>
+                        {preview.missing.map((k: string) => FIELD_LABELS[k] ?? k).join(", ")}
+                      </strong>
+                      . Podrás completarlo a mano tras importar y no se sobrescribirá después.
                     </Notice>
                   )}
                 </div>

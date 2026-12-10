@@ -83,22 +83,51 @@ def preview_gbif(db: Session, gbif_key: str) -> dict:
     warnings: list[str] = []
     missing: list[str] = []
 
-    # Wikipedia como información secundaria (descripción divulgativa)
-    query_title = data.get("scientific_name") or ""
+    # Wikipedia como información secundaria (descripción divulgativa).
+    # Se prueban varios títulos: el nombre científico y, si falla, el vulgar en
+    # español (muchos artículos de es.wikipedia están titulados con él).
+    wiki = None
+    wiki_error: str | None = None  # se conserva aunque un reintento sí responda
     if settings.enable_external_lookup:
-        wiki = external.wikipedia_summary(db, "es", query_title)
+        titles = [t for t in (data.get("scientific_name"), data.get("name_es")) if t]
+        for title in titles:
+            try:
+                wiki = external.wikipedia_summary(db, "es", title, raise_on_error=True)
+            except external.ExternalError as exc:
+                # Si una consulta falló por red, ese es el motivo útil a mostrar
+                # aunque el siguiente título simplemente no tenga artículo.
+                wiki = None
+                wiki_error = exc.message
+            if wiki and wiki.get("text"):
+                break
         if wiki and wiki.get("text"):
             fields["description"] = wiki["text"].strip()
-            fields.setdefault("_wiki_url", wiki.get("url"))
+            fields["_wiki_url"] = wiki.get("url")
             warnings.append(
                 "La descripción proviene de Wikipedia (información secundaria, CC BY-SA). "
                 "Revísala antes de guardarla."
             )
+        elif wiki_error:
+            warnings.append(
+                "No se pudo consultar Wikipedia (" + wiki_error + "): la descripción queda vacía. "
+                "Puedes escribirla a mano tras importar y no se sobrescribirá."
+            )
         else:
-            missing.append("description")
+            warnings.append(
+                "Wikipedia no tiene un artículo introductorio para esta especie: la descripción "
+                "queda vacía. Puedes escribirla a mano tras importar."
+            )
 
+    if data.get("vernacular_error"):
+        warnings.append(
+            "No se pudieron consultar los nombres vulgares de GBIF ("
+            + data["vernacular_error"]
+            + "): si faltan el nombre en español o en inglés, escribe el correcto a mano."
+        )
+
+    # Cada campo ausente se avisa UNA sola vez, en el mismo orden.
     for required in ("name_es", "name_en", "description", "family_name"):
-        if not fields.get(required):
+        if not fields.get(required) and required not in missing:
             missing.append(required)
 
     field_sources = []
