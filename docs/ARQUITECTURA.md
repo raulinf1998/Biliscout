@@ -114,6 +114,20 @@ encargo pide evitar.
 
 ---
 
+## 6 bis. Reglas de importación (para no romper datos)
+
+- La **identidad** de una especie (`scientific_name`, `canonical_name`, `rank`) se fija al crearla.
+  Un refresco externo nunca la reescribe: si lo hiciera, la ficha podría "convertirse" en otra
+  especie y chocar con la restricción única `(canonical_name, rank)`.
+- Un único sitio escribe las filas de `species_field_sources` por campo: `importer.apply_import`.
+  La creación manual no las crea, así que no puede haber dos filas para el mismo campo.
+- `species_service.find_field_source` consulta también `db.new` porque la sesión usa
+  `autoflush=False`; comprobar solo en la base de datos deja pasar duplicados pendientes.
+- Errores esperables: duplicado → `409` con mensaje en español; fuente caída o datos raros →
+  `502` sin perder lo que ya había; nunca `500`.
+
+---
+
 ## 7. Lo que falta / siguientes pasos razonables
 
 | Pendiente | Nota |
@@ -122,5 +136,5 @@ encargo pide evitar.
 | Polígonos de distribución | GBIF no los da para todas las especies; eBird los tiene tras registro. Se dibujarán cuando haya fuente fiable. |
 | Migraciones Alembic | Solo si el esquema empieza a cambiar con datos reales. |
 | Edición de descubrimientos desde la UI | La API ya lo soporta (`PATCH /api/discoveries/{id}`); falta el formulario. |
-| Pruebas de UI automatizadas | Hoy hay 49 pruebas de backend + `tsc` y build del frontend. |
+| Pruebas de UI automatizadas | Hoy hay 63 pruebas de backend + `tsc` y build del frontend. |
 | Notificaciones de especies nuevas | Sin valor real sin fuente de avistamientos locales. |

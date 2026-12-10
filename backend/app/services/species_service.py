@@ -68,17 +68,41 @@ def resolve_family(db: Session, scientific_name: str | None, group_id: int | Non
     return fam
 
 
+def find_field_source(db: Session, species_id: int, field: str) -> SpeciesFieldSource | None:
+    """Busca la procedencia de un campo, mirando también objetos pendientes en
+    la sesión.
+
+    Motivo: con autoflush=False, una fila añadida pero no volcada no la ve una
+    consulta. Si se insertara otra igual, PostgreSQL/SQLite lanzarían
+    IntegrityError por la restricción única (species_id, field_name) y la API
+    devolvería 500.
+    """
+    row = db.execute(
+        select(SpeciesFieldSource).where(
+            SpeciesFieldSource.species_id == species_id,
+            SpeciesFieldSource.field_name == field,
+        )
+    ).scalar_one_or_none()
+    if row is not None:
+        return row
+    for obj in db.new:
+        if (
+            isinstance(obj, SpeciesFieldSource)
+            and obj.species_id == species_id
+            and obj.field_name == field
+        ):
+            return obj
+    return None
+
+
 def mark_manual(db: Session, species: Species, fields: list[str]) -> None:
     """Marca los campos como editados a mano para que los refrescos no los pisen."""
     for f in fields:
-        row = db.execute(
-            select(SpeciesFieldSource).where(
-                SpeciesFieldSource.species_id == species.id, SpeciesFieldSource.field_name == f
-            )
-        ).scalar_one_or_none()
+        row = find_field_source(db, species.id, f)
         if row is None:
             row = SpeciesFieldSource(species_id=species.id, field_name=f, source="manual")
             db.add(row)
+            db.flush()  # garantiza el id y la unicidad de forma inmediata
         row.is_manual = True
         row.source = "manual"
         row.fetched_at = datetime.now(timezone.utc)
@@ -127,7 +151,14 @@ def create_species(db: Session, payload: SpeciesCreate, *, is_custom: bool = Tru
             species.group_id = family.group_id
     db.add(species)
     db.flush()
-    mark_manual(db, species, [f for f in MANUAL_TRACKED_FIELDS if getattr(species, f, None) is not None])
+    # Solo las especies escritas a mano llevan sus campos marcados como manuales.
+    # Una especie importada NO debe marcarse: su procedencia la escribe
+    # `importer.apply_import` con la fuente real (GBIF, eBird, Wikipedia) y, si
+    # se marcara aquí, el refresco posterior no podría actualizarla nunca.
+    if is_custom:
+        mark_manual(
+            db, species, [f for f in MANUAL_TRACKED_FIELDS if getattr(species, f, None) is not None]
+        )
 
     if payload.rarity_manual and payload.rarity_manual.category:
         rarity_engine.set_manual_rarity(

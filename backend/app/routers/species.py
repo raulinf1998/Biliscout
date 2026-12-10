@@ -4,6 +4,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError as integrity_error
 from sqlalchemy.orm import Session, selectinload
 
 from ..config import settings
@@ -220,6 +221,12 @@ def create_species(payload: SpeciesCreate, db: Session = Depends(get_db)):
         species = species_service.create_species(db, payload, is_custom=True)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
+    except integrity_error as exc:
+        db.rollback()
+        raise HTTPException(
+            409,
+            "Ya existe una especie con ese nombre científico o esa combinación de datos.",
+        ) from exc
 
     if payload.discovery:
         loc = species_service.resolve_location(db, payload.discovery.location)
@@ -375,12 +382,23 @@ def external_search(q: str = Query(min_length=2), db: Session = Depends(get_db))
             sources.append("gbif")
         except external.ExternalError as exc:
             errors.append({"source": "gbif", "message": exc.message})
+        except Exception as exc:  # noqa: BLE001 - respuesta con forma inesperada
+            log.exception("fallo consultando GBIF para %r", q)
+            errors.append(
+                {
+                    "source": "gbif",
+                    "message": f"Respuesta inesperada de GBIF: {exc}. Puedes crear la especie a mano.",
+                }
+            )
         if external.ebird_enabled():
             try:
                 candidates.extend(external.ebird_taxonomy(db, q))
                 sources.append("ebird")
             except external.ExternalError as exc:
                 errors.append({"source": "ebird", "message": exc.message})
+            except Exception as exc:  # noqa: BLE001
+                log.exception("fallo consultando eBird para %r", q)
+                errors.append({"source": "ebird", "message": f"Respuesta inesperada de eBird: {exc}"})
     elif not settings.enable_external_lookup:
         errors.append(
             {"source": "config", "message": "La búsqueda externa está desactivada en Ajustes."}
@@ -452,24 +470,42 @@ def external_import(source: str, external_id: str, db: Session = Depends(get_db)
             "Puedes actualizar sus datos externos desde su ficha.",
         )
 
-    species = species_service.create_species(
-        db,
-        SpeciesCreate(
-            scientific_name=fields["scientific_name"],
-            name_es=fields.get("name_es"),
-            name_en=fields.get("name_en"),
-            family_name=fields.get("family_name"),
-            order_name=fields.get("order_name"),
-            class_name=fields.get("class_name"),
-            phylum_name=fields.get("phylum_name"),
-            kingdom_name=fields.get("kingdom_name"),
-            genus=fields.get("genus"),
-            rank=fields.get("rank") or "SPECIES",
-            description=fields.get("description"),
-        ),
-        is_custom=False,
-    )
-    importer.apply_import(db, species, fields, preview["field_sources"], preview["external_ids"])
+    try:
+        species = species_service.create_species(
+            db,
+            SpeciesCreate(
+                scientific_name=fields["scientific_name"],
+                name_es=fields.get("name_es"),
+                name_en=fields.get("name_en"),
+                family_name=fields.get("family_name"),
+                order_name=fields.get("order_name"),
+                class_name=fields.get("class_name"),
+                phylum_name=fields.get("phylum_name"),
+                kingdom_name=fields.get("kingdom_name"),
+                genus=fields.get("genus"),
+                rank=fields.get("rank") or "SPECIES",
+                description=fields.get("description"),
+            ),
+            is_custom=False,
+        )
+        importer.apply_import(
+            db, species, fields, preview["field_sources"], preview["external_ids"]
+        )
+    except integrity_error:
+        db.rollback()
+        raise HTTPException(
+            409,
+            "No se pudo importar la especie: ya existe un registro con ese nombre "
+            "científico. Búscala en tu Pokédex y actualízala desde su ficha.",
+        ) from integrity_error
+    except Exception as exc:  # noqa: BLE001 - la fuente puede devolver datos raros
+        db.rollback()
+        log.exception("fallo importando %s/%s", source, external_id)
+        raise HTTPException(
+            502,
+            "La fuente externa devolvió datos que no se pudieron interpretar. "
+            "Puedes crear la especie a mano desde «Creación manual».",
+        ) from exc
     outcome = rarity.compute_rarity(db, species)
     rarity.apply_rarity(db, species, outcome)
     from ..services.progress import refresh_achievements

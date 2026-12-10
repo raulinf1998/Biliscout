@@ -51,6 +51,7 @@ export function SpeciesPage() {
   const [showRarity, setShowRarity] = useState(false);
   const [showUpload, setShowUpload] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshMsg, setRefreshMsg] = useState<{ tone: "ok" | "warn"; text: string } | null>(null);
 
   const load = () => {
     api
@@ -86,11 +87,33 @@ export function SpeciesPage() {
 
   const refreshExternal = async () => {
     setRefreshing(true);
+    setRefreshMsg(null);
     try {
-      await api.post(`/api/species/${species.id}/refresh-external`);
+      const res = await api.post<{
+        updated_fields: string[];
+        skipped_manual: string[];
+        errors: { source: string; message: string }[];
+      }>(`/api/species/${species.id}/refresh-external`);
       load();
+      if (res.errors.length) {
+        setRefreshMsg({ tone: "warn", text: `No se pudo actualizar: ${res.errors.map((e) => e.message).join(" · ")}` });
+      } else if (!res.updated_fields.length) {
+        setRefreshMsg({
+          tone: "warn",
+          text: "No había campos nuevos que aplicar; tus datos editados a mano se han conservado.",
+        });
+      } else {
+        setRefreshMsg({
+          tone: "ok",
+          text:
+            `Datos actualizados: ${res.updated_fields.length} campo(s).` +
+            (res.skipped_manual.length
+              ? ` Se conservaron ${res.skipped_manual.length} editado(s) a mano.`
+              : ""),
+        });
+      }
     } catch (e) {
-      alert((e as ApiError).message);
+      setRefreshMsg({ tone: "warn", text: (e as ApiError).message });
     } finally {
       setRefreshing(false);
     }
@@ -198,6 +221,10 @@ export function SpeciesPage() {
                   />
                 )}
               </div>
+            )}
+
+            {refreshMsg && (
+              <Notice tone={refreshMsg.tone === "warn" ? "warn" : undefined}>{refreshMsg.text}</Notice>
             )}
 
             {!species.discovered ? (

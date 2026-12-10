@@ -27,6 +27,11 @@ from . import species_service
 
 log = logging.getLogger("biliscout.importer")
 
+# Campos de identidad taxonómica: un refresco NUNCA los reescribe.
+# Si se reescribieran, una especie podría "convertirse" en otra y chocar con la
+# restricción única (canonical_name, rank), devolviendo un 500.
+IDENTITY_FIELDS = {"scientific_name", "canonical_name", "rank"}
+
 SOURCE_META = {
     "gbif": {
         "name": "GBIF — Global Biodiversity Information Facility",
@@ -191,6 +196,10 @@ def apply_import(
             continue
         if not hasattr(species, name):
             continue
+        if name in IDENTITY_FIELDS:
+            # La identidad se fijó al crear la especie: no se toca al refrescar.
+            skipped.append(name)
+            continue
         if species_service.is_manual_field(db, species.id, name):
             skipped.append(name)
             continue
@@ -206,17 +215,15 @@ def apply_import(
             species.family_id = fam.id
 
     for src in field_sources:
-        row = db.execute(
-            select(SpeciesFieldSource).where(
-                SpeciesFieldSource.species_id == species.id,
-                SpeciesFieldSource.field_name == src["field_name"],
-            )
-        ).scalar_one_or_none()
+        if src["field_name"] in IDENTITY_FIELDS:
+            continue
+        row = species_service.find_field_source(db, species.id, src["field_name"])
         if row is None:
             db.add(SpeciesFieldSource(species_id=species.id, **src))
         elif not row.is_manual:
             for k, v in src.items():
                 setattr(row, k, v)
+        db.flush()  # evita duplicados con autoflush desactivado
 
     for ext in external_ids:
         row = db.execute(
@@ -254,6 +261,16 @@ def refresh_external_data(db: Session, species: Species) -> dict:
             result["skipped_manual"] = skipped
         except external.ExternalError as exc:
             result["errors"].append({"source": "gbif", "message": exc.message})
+        except Exception:  # noqa: BLE001 - datos externos impredecibles
+            log.exception("fallo refrescando datos de %s", species.id)
+            db.rollback()
+            result["errors"].append(
+                {
+                    "source": "gbif",
+                    "message": "GBIF devolvió datos que no se pudieron interpretar; "
+                    "tus datos actuales no se han modificado.",
+                }
+            )
     else:
         result["errors"].append(
             {"source": "gbif", "message": "La especie no tiene identificador GBIF asociado."}
