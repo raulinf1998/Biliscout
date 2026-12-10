@@ -5,7 +5,13 @@ FROM node:22-alpine AS build
 WORKDIR /app
 
 COPY package.json package-lock.json* ./
-RUN npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+# Red lenta: npm reintenta con más paciencia que por defecto.
+ARG NPM_REGISTRY=https://registry.npmjs.org
+RUN npm config set registry "$NPM_REGISTRY" \
+    && npm config set fetch-retries 10 \
+    && npm config set fetch-retry-maxtimeout 120000 \
+    && npm config set fetch-timeout 600000 \
+    && (npm ci --no-audit --no-fund || npm install --no-audit --no-fund)
 
 COPY . .
 RUN npm run build

@@ -244,6 +244,78 @@ y, si cambió el esquema, restaurar el volcado previo.
 
 ---
 
+## 6 bis. La construcción falla por la red (timeouts de PyPI/npm)
+
+Síntoma típico al hacer `docker compose build`:
+
+```
+WARNING: Retrying ... Read timed out. (read timeout=15)
+ERROR: Could not find a version that satisfies the requirement fastapi==0.115.6
+ERROR: No matching distribution found for fastapi==0.115.6
+```
+
+**Ese mensaje engaña**: no falta ningún paquete. pip se rinde a los 15 s y lo
+reporta como si la versión no existiera. Es tu conexión a
+`files.pythonhosted.org`, no la aplicación.
+
+### Paso 1 — Diagnosticar
+
+```bash
+cd /opt/biliscout
+sh scripts/diagnostico.sh
+```
+
+Comprueba Docker, DNS y la velocidad real contra PyPI, npm y GitHub, y te dice
+cuál de los tres falla.
+
+### Paso 2 — Reintentar (ya está configurado)
+
+El `Dockerfile` ya reintenta con paciencia (timeout 120 s, 10 reintentos), así
+que normalmente basta con relanzar:
+
+```bash
+docker compose build --progress=plain backend
+```
+
+La caché de pip se conserva entre intentos: **cada reintento avanza**, no empieza
+de cero.
+
+### Paso 3 — Si sigue fallando, usar un mirror
+
+Añade a `.env`:
+
+```ini
+# Mirror de PyPI (elige el que te funcione mejor desde tu red)
+PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
+# o bien
+#PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple
+
+# Mirror de npm (solo si falla el frontend)
+NPM_REGISTRY=https://registry.npmmirror.com
+```
+
+Y reconstruye: `docker compose build`.
+
+### Paso 4 — Si nada funciona
+
+Construye en otra máquina con buena conexión y transfiere la imagen:
+
+```bash
+# En la máquina con buena red
+docker compose build
+docker save biliscout-backend:local biliscout-frontend:local | gzip > biliscout.tar.gz
+
+# En el LXC
+gunzip -c biliscout.tar.gz | docker load
+docker compose up -d
+```
+
+> Alternativa útil si solo falla PyPI: las imágenes `postgres:16-alpine`,
+> `nginx:1.27-alpine`, `node:22-alpine` y `python:3.12-slim` se descargan del
+> registry de Docker, que suele ir mejor que PyPI desde redes domésticas.
+
+---
+
 ## 7. Operación diaria
 
 ```bash

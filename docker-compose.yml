@@ -35,6 +35,9 @@ services:
   backend:
     build:
       context: ./backend
+      args:
+        # Opcional: mirror de PyPI si tu red no llega bien a files.pythonhosted.org
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     image: biliscout-backend:local
     container_name: biliscout-backend
     restart: unless-stopped
@@ -72,6 +75,8 @@ services:
   frontend:
     build:
       context: ./frontend
+      args:
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org}
     image: biliscout-frontend:local
     container_name: biliscout-frontend
     restart: unless-stopped

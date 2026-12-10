@@ -14,12 +14,21 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
+# Red doméstica lenta: sin esto pip aborta a los 15 s y reporta
+# "no matching distribution", que parece un error de paquete y no lo es.
+ENV PIP_TIMEOUT=120 \
+    PIP_RETRIES=10
+
 WORKDIR /app
 
 COPY requirements.txt .
+# Posible mirror local (p. ej. si PyPI va mal en tu red):
+#   echo 'PIP_INDEX_URL=https://...' >> .env  &&  docker compose build
+ARG PIP_INDEX_URL=https://pypi.org/simple
+ENV PIP_INDEX_URL=${PIP_INDEX_URL}
 # La caché de pip se mantiene entre builds: reconstruir es casi instantáneo.
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install -r requirements.txt
+    pip install --timeout 120 --retries 10 -r requirements.txt
 
 COPY app ./app
 COPY docker-entrypoint.py /usr/local/bin/docker-entrypoint.py
