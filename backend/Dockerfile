@@ -1,5 +1,12 @@
 # syntax=docker/dockerfile:1
 # ---------- Biliscout backend (FastAPI) ----------
+#
+# Decisión importante: NO se ejecuta `apt-get` en la imagen.
+#   · psycopg[binary] incluye libpq en el wheel.
+#   · Pillow incluye libjpeg/zlib en el wheel.
+#   · El healthcheck usa Python en lugar de curl.
+# Así la construcción depende solo de PyPI (rápida y fiable) y no de que los
+# repositorios de Debian respondan.
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -9,39 +16,28 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Dependencias del sistema: libpq para psycopg, libs de Pillow, curl para el
-# healthcheck y gosu para bajar privilegios tras ajustar permisos del volumen.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-        libpq5 \
-        curl \
-        libjpeg62-turbo \
-        zlib1g \
-        gosu \
-    && rm -rf /var/lib/apt/lists/*
-
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+# La caché de pip se mantiene entre builds: reconstruir es casi instantáneo.
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install -r requirements.txt
 
 COPY app ./app
-COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+COPY docker-entrypoint.py /usr/local/bin/docker-entrypoint.py
 
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh \
-    && useradd --uid 10001 --create-home --shell /usr/sbin/nologin biliscout \
+RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin biliscout \
     && mkdir -p /app/data/media /app/data/backups \
-    && chown -R biliscout:biliscout /app
-
-# El contenedor arranca como root únicamente para corregir el propietario del
-# volumen montado; el entrypoint cambia a `biliscout` (uid 10001) antes de
-# lanzar la aplicación.
-USER root
+    && chown -R biliscout:biliscout /app \
+    && chmod +x /usr/local/bin/docker-entrypoint.py
 
 EXPOSE 8000
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=5 \
-    CMD curl -fsS http://127.0.0.1:8000/api/health || exit 1
+# Healthcheck sin curl: solo stdlib de Python.
+HEALTHCHECK --interval=30s --timeout=8s --start-period=25s --retries=5 \
+    CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=5).status==200 else 1)"]
 
-ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
+# Arranca como root SOLO para corregir el propietario del volumen ./data montado
+# desde el host; el entrypoint baja a uid 10001 antes de ejecutar la aplicación.
+ENTRYPOINT ["python", "/usr/local/bin/docker-entrypoint.py"]
 
 # Un solo worker: aplicación personal; más workers no aportan y complican SQLite.
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]

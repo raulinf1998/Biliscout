@@ -62,9 +62,10 @@ services:
     networks:
       - internal
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health"]
+      # Sin curl en la imagen: se usa la stdlib de Python.
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=5).status==200 else 1)"]
       interval: 30s
-      timeout: 5s
+      timeout: 8s
       retries: 5
       start_period: 30s
 
