@@ -19,9 +19,9 @@ def _build_engine(url: str):
     return create_engine(url, **kwargs)
 
 
-engine = _build_engine(settings.database_url)
+engine = _build_engine(settings.sqlalchemy_url)
 
-if settings.database_url.startswith("sqlite"):
+if settings.sqlalchemy_url.startswith("sqlite"):
 
     @event.listens_for(engine, "connect")
     def _sqlite_pragma(dbapi_connection, _record):  # pragma: no cover - trivial

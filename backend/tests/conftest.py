@@ -50,3 +50,16 @@ def _bootstrap():
 @pytest.fixture()
 def settings():
     return config.settings
+
+
+@pytest.fixture()
+def clean_env(monkeypatch):
+    """Elimina DATABASE_URL/POSTGRES_* para probar la configuración en aislado.
+
+    conftest define DATABASE_URL para las pruebas de API; sin limpiarlo, esa
+    variable tiene prioridad y taparía lo que queremos verificar.
+    """
+    for key in list(os.environ):
+        if key == "DATABASE_URL" or key.startswith("POSTGRES_"):
+            monkeypatch.delenv(key, raising=False)
+    yield

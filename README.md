@@ -14,17 +14,19 @@ GPS y mapa, rareza calculada con datos reales, logros y álbum de recuerdos.
 ## 1. Arranque rápido
 
 ```bash
-git clone <tu-repo> biliscout && cd biliscout
+git clone https://github.com/raulinf1998/Biliscout.git biliscout && cd biliscout
 
-# 1. Configuración
+# Instalación guiada: comprueba requisitos, crea .env con contraseña
+# aleatoria, detecta conflictos de puerto y de red, construye y verifica.
+sh scripts/instalar.sh
+```
+
+Equivalente manual:
+
+```bash
 cp .env.example .env
-#    Genera una contraseña de base de datos y pégala en .env:
-openssl rand -base64 32
-
-# 2. Arranque
+openssl rand -hex 24        # pégalo en POSTGRES_PASSWORD
 docker compose up -d --build
-
-# 3. Comprobación
 curl http://localhost:8080/api/health
 ```
 

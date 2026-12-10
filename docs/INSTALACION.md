@@ -69,43 +69,50 @@ imágenes base (`python`, `node`, `postgres`, `nginx`).
 
 ## 2. Instalación
 
+### 2.1 Forma recomendada: script automático
+
 ```bash
 # 1. Código
 sudo mkdir -p /opt/biliscout && sudo chown $USER /opt/biliscout
 git clone https://github.com/raulinf1998/Biliscout.git /opt/biliscout
 cd /opt/biliscout
 
-# 2. Variables de entorno
-cp .env.example .env
-
-# Genera una contraseña buena y pégala en .env (POSTGRES_PASSWORD)
-openssl rand -base64 32
-
-nano .env
+# 2. Instalar (comprueba requisitos, crea .env, construye y arranca)
+sh scripts/instalar.sh
 ```
 
-En `.env` **como mínimo**:
+El script:
 
-```ini
-POSTGRES_PASSWORD=$(openssl rand -base64 32)  # pega el resultado
-APP_PORT=8080
-HOME_REGION=Asturias
-HOME_COUNTRY=España
-API_TOKEN=                                    # opcional pero recomendado
-```
+- verifica Docker, Compose, el daemon y `openssl`;
+- crea `.env` con **contraseña aleatoria** y permisos `600` (no la toca si ya existe);
+- avisa si el puerto está ocupado y te dice qué proceso lo usa;
+- crea `data/` y `backups/`;
+- detecta si PyPI no responde (IPv6/red) **antes** de perder 10 minutos;
+- construye, arranca, espera a que los servicios estén sanos y verifica la API;
+- imprime la URL final (incluida la de Tailscale si está instalado).
+
+Es idempotente: puedes relanzarlo tras un fallo sin perder nada.
+
+### 2.2 Instalación manual (equivalente)
 
 ```bash
-# 3. Arranque
+cp .env.example .env
+
+# Contraseña SIN caracteres problemáticos (recomendado):
+openssl rand -hex 24
+
+nano .env            # pega el valor en POSTGRES_PASSWORD
+
 docker compose up -d --build
-
-# 4. Estado (los tres servicios deben estar "healthy")
-docker compose ps
-
-# 5. Salud
+docker compose ps    # espera "healthy" en db, backend y frontend
 curl -s http://localhost:8080/api/health
 ```
 
-Accede desde el navegador a `http://IP_DEL_LXC:8080`.
+> **Nota sobre la contraseña**: `openssl rand -base64 32` también vale, pero
+> produce `/` y `+`. El backend los escapa correctamente
+> (`sqlalchemy.engine.URL.create`), así que funciona; `-hex` simplemente evita
+> dudas al pegarla en archivos y comandos. **Nunca** construyas la URL de
+> conexión concatenando la contraseña a mano.
 
 ### Instalar como PWA en el móvil
 
@@ -345,6 +352,79 @@ docker compose up -d
 > Alternativa útil si solo falla PyPI: las imágenes `postgres:16-alpine`,
 > `nginx:1.27-alpine`, `node:22-alpine` y `python:3.12-slim` se descargan del
 > registry de Docker, que suele ir mejor que PyPI desde redes domésticas.
+
+---
+
+## 6 ter. Reinstalación limpia (borrar todo y empezar de cero)
+
+Útil si has creado el contenedor de nuevo o quieres descartar el estado anterior.
+
+### 6 ter.1 Dentro del mismo LXC
+
+```bash
+cd /opt/biliscout
+
+# 1. Parar y borrar contenedores Y el volumen de PostgreSQL
+docker compose down -v
+
+# 2. Decidir qué hacer con datos e imágenes
+#    · Borrar TODO (instalación desde cero de verdad):
+sudo rm -rf data backups .env
+#    · O conservar imágenes y solo resetear la base:
+# sudo rm -rf data/media  backups
+
+# 3. Reinstalar
+sh scripts/instalar.sh
+```
+
+`docker compose down -v` es la pieza clave: **sin `-v` el volumen `pgdata`
+sobrevive** y la base de datos antigua (con su contraseña anterior) seguiría
+ahí, provocando errores de autenticación después de cambiar `POSTGRES_PASSWORD`.
+
+### 6 ter.2 Contenedor LXC nuevo
+
+Si has borrado el LXC entero, no queda nada en el servidor salvo lo que hubieras
+copiado fuera. Procedimiento completo:
+
+```bash
+# En el LXC nuevo
+apt update && apt install -y curl git ca-certificates openssl
+curl -fsSL https://get.docker.com | sh
+systemctl enable --now docker
+
+mkdir -p /opt/biliscout && cd /opt/biliscout
+git clone https://github.com/raulinf1998/Biliscout.git .
+sh scripts/instalar.sh
+```
+
+### 6 ter.3 Recuperar una copia de seguridad previa
+
+Si guardaste una copia antes de borrar:
+
+```bash
+cd /opt/biliscout
+docker compose up -d db
+until docker compose exec -T db pg_isready -U biliscout >/dev/null 2>&1; do sleep 2; done
+
+docker compose exec -T db pg_restore -U biliscout -d biliscout --clean --if-exists \
+    < /ruta/al/biliscout-db-XXXX.dump
+
+tar xzf /ruta/a/media-XXXX.tar.gz -C data
+docker compose up -d
+```
+
+> Asegúrate de que el `.env` nuevo tiene **la misma `POSTGRES_PASSWORD`** que
+> cuando se creó el volcado, o restaura con `PGPASSWORD` del valor antiguo.
+
+### 6 ter.4 Lista de comprobación antes de borrar
+
+- [ ] ¿Tienes copia de `data/media` (ilustraciones y fotos)?
+- [ ] ¿Tienes un `pg_dump` reciente (`backups/*.dump`)?
+- [ ] ¿O una exportación JSON desde Ajustes?
+- [ ] ¿Anotaste `API_TOKEN` si lo usabas?
+
+Sin copia, **las imágenes se pierden**: no están en el repositorio ni en ningún
+servicio externo (por diseño).
 
 ---
 

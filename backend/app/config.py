@@ -19,10 +19,19 @@ class Settings(BaseSettings):
     debug: bool = False
 
     # Datos
-    database_url: str = "sqlite:///./data/biliscout.db"
+    database_url: str | None = None
     data_dir: Path = Path("./data")
     media_dir: Path = Path("./data/media")
     backup_dir: Path = Path("./data/backups")
+
+    # PostgreSQL: se usan para componer la URL de conexión de forma segura.
+    # IMPORTANTE: nunca se construye la URL concatenando la contraseña, porque
+    # `openssl rand -base64` puede producir '/' y '+' que rompen la URI.
+    postgres_host: str | None = None
+    postgres_port: int = 5432
+    postgres_db: str = "biliscout"
+    postgres_user: str = "biliscout"
+    postgres_password: str | None = None
 
     # Seguridad: si se define, todas las peticiones /api requieren Bearer token.
     api_token: str | None = None
@@ -55,6 +64,34 @@ class Settings(BaseSettings):
     @property
     def cors_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def sqlalchemy_url(self) -> str:
+        """URL de conexión final.
+
+        Prioridad:
+          1. `DATABASE_URL` si se define (permite cualquier contraseña, porque
+             el operador controla el escapado).
+          2. Composición a partir de POSTGRES_* con `URL.create`, que escapa
+             automáticamente contraseñas con `/`, `+`, `@`, `:`...
+          3. SQLite local (desarrollo y pruebas).
+        """
+        if self.database_url:
+            return self.database_url
+
+        if self.postgres_password:
+            from sqlalchemy.engine import URL
+
+            return URL.create(
+                drivername="postgresql+psycopg",
+                username=self.postgres_user,
+                password=self.postgres_password,
+                host=self.postgres_host,
+                port=self.postgres_port,
+                database=self.postgres_db,
+            ).render_as_string(hide_password=False)
+
+        return "sqlite:///./data/biliscout.db"
 
 
 @lru_cache

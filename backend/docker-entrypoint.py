@@ -79,7 +79,7 @@ def main() -> None:
         os.setgroups([])
         os.setgid(RUN_GID)
         os.setuid(RUN_UID)
-        os.environ["HOME"] = "/home/biliscout"
+        os.environ["HOME"] = os.environ.get("HOME", "/tmp")
     elif os.geteuid() != RUN_UID:
         print(
             f"[entrypoint] AVISO: ejecutando como uid {os.geteuid()} en lugar de {RUN_UID}",

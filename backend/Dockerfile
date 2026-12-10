@@ -36,9 +36,11 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 COPY app ./app
 COPY docker-entrypoint.py /usr/local/bin/docker-entrypoint.py
 
-RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin biliscout \
-    && mkdir -p /app/data/media /app/data/backups \
-    && chown -R biliscout:biliscout /app \
+# No se usa `useradd` (no siempre está en python:slim y añade un punto de
+# fallo): el propietario de los ficheros se fija por uid/gid numéricos y el
+# entrypoint baja privilegios con os.setuid/os.setgid.
+RUN mkdir -p /app/data/media /app/data/backups \
+    && chown -R 10001:10001 /app \
     && chmod +x /usr/local/bin/docker-entrypoint.py
 
 EXPOSE 8000

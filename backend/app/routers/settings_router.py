@@ -200,7 +200,7 @@ def backup_images(db: Session = Depends(get_db)):  # noqa: ARG001
 def backup_database_info(db: Session = Depends(get_db)):
     """Indica la ruta de la BD y los comandos de copia recomendados (pg_dump)."""
     return {
-        "database_url_scheme": settings.database_url.split(":", 1)[0],
+        "database_url_scheme": settings.sqlalchemy_url.split(":", 1)[0],
         "instructions": {
             "postgres": (
                 "docker compose exec -T db pg_dump -U biliscout biliscout > "
