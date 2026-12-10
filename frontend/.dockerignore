@@ -1,0 +1,15 @@
+# Contexto de build del frontend.
+node_modules/
+dist/
+dev-dist/
+.vite/
+coverage/
+
+# Secretos y datos locales
+.env
+.env.*
+!.env.example
+data/
+
+*.log
+.DS_Store

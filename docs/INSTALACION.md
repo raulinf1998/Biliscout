@@ -6,16 +6,64 @@ Guía para desplegar Biliscout en un contenedor **LXC de Proxmox** que ya tiene 
 
 ## 1. Requisitos
 
-- LXC Debian/Ubuntu con Docker Engine y el plugin `docker compose`.
-- 1 GB de RAM y ~2 GB de disco libres (holgado: 10 GB con fotos).
+- Un LXC de Debian/Ubuntu **sin Docker todavía** o ya con él.
+- 1 GB de RAM y ~3 GB de disco libres (holgado: 10 GB con fotos).
 - Puerto libre en el contenedor (por defecto **8080**).
 - No hace falta dominio, IP pública ni certificados.
+- Acceso a Internet **durante la instalación** (para clonar y construir imágenes).
 
-Comprobación:
+---
+
+## 1 bis. Preparar el LXC desde cero
+
+Si el contenedor es nuevo, entra en él desde Proxmox:
 
 ```bash
+# En la consola del LXC (o por SSH)
+apt update && apt upgrade -y
+apt install -y curl git ca-certificates openssl
+```
+
+### Instalar Docker Engine + Compose
+
+```bash
+curl -fsSL https://get.docker.com | sh
+systemctl enable --now docker
 docker --version && docker compose version
 ```
+
+### Ajuste importante: contenedor sin privilegios (unprivileged)
+
+Los LXC por defecto son **unprivileged** y Docker funciona, pero conviene activar
+el controlador de grupos para evitar avisos y problemas con volúmenes:
+
+```bash
+# EN EL HOST Proxmox (no dentro del LXC)
+nano /etc/pve/lxc/<ID>.conf
+```
+
+Añade o ajusta estas líneas:
+
+```
+features: nesting=1,keyctl=1
+lxc.apparmor.profile: unconfined
+lxc.cgroup2.devices.allow: a
+lxc.cap.drop:
+```
+
+Reinicia el contenedor desde el host: `pct reboot <ID>`.
+
+> Si tu LXC ya ejecuta Docker sin problemas, este paso es opcional pero
+> recomendable. `nesting=1` es imprescindible para que Docker funcione.
+
+### Comprobar que hay salida a Internet
+
+```bash
+curl -sI https://github.com | head -1      # HTTP/2 200
+```
+
+Sin salida a Internet la instalación fallará al clonar el código o descargar
+imágenes base (`python`, `node`, `postgres`, `nginx`).
 
 ---
 
@@ -24,10 +72,15 @@ docker --version && docker compose version
 ```bash
 # 1. Código
 sudo mkdir -p /opt/biliscout && sudo chown $USER /opt/biliscout
-git clone <tu-repo> /opt/biliscout && cd /opt/biliscout
+git clone https://github.com/raulinf1998/Biliscout.git /opt/biliscout
+cd /opt/biliscout
 
 # 2. Variables de entorno
 cp .env.example .env
+
+# Genera una contraseña buena y pégala en .env (POSTGRES_PASSWORD)
+openssl rand -base64 32
+
 nano .env
 ```
 

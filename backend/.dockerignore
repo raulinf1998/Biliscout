@@ -1,0 +1,26 @@
+# Contexto de build del backend: solo lo necesario.
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Datos y secretos: NUNCA deben entrar en la imagen.
+data/
+.env
+.env.*
+!.env.example
+*.db
+*.sqlite3
+*.dump
+*.sql
+tests/
+
+# Sistema
+.DS_Store
+*.log
+venv/
+.venv/
