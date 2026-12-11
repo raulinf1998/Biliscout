@@ -342,11 +342,30 @@ def ebird_diagnose(db: Session | None = None) -> dict:
         info["error"] = "EBIRD_API_KEY vacía: el backend no la ha leído."
         return info
     url = f"{settings.ebird_api_url}/ref/taxonomy/ebird"
-    params = {"fmt": "json", "locale": "es", "species": "all"}
+    info["variants"] = {}
     try:
         with _client() as client:
+            for label, params in (
+                ("locale=es", {"fmt": "json", "locale": "es"}),
+                ("locale=en", {"fmt": "json", "locale": "en"}),
+                ("sin locale", {"fmt": "json"}),
+            ):
+                try:
+                    r = client.get(
+                        url,
+                        params=params,
+                        headers={"X-eBirdApiToken": settings.ebird_api_key or ""},
+                    )
+                    payload = r.json() if r.status_code == 200 else None
+                    info["variants"][label] = (
+                        len(payload) if isinstance(payload, list) else f"HTTP {r.status_code}"
+                    )
+                except (httpx.HTTPError, ValueError):
+                    info["variants"][label] = "error"
             resp = client.get(
-                url, params=params, headers={"X-eBirdApiToken": settings.ebird_api_key or ""}
+                url,
+                params={"fmt": "json", "locale": "es"},
+                headers={"X-eBirdApiToken": settings.ebird_api_key or ""},
             )
     except httpx.HTTPError as exc:
         info["error"] = f"sin conexión con api.ebird.org ({type(exc).__name__})"
@@ -380,8 +399,11 @@ def ebird_taxonomy_failure(db: Session | None = None) -> str | None:
         return "No hay clave configurada (EBIRD_API_KEY vacía)."
     try:
         with _client() as client:
+            # `ref/taxonomy/ebird` con clave válida devuelve 200; con clave mala,
+            # 401. Se usa la misma llamada que luego se usa de verdad.
             resp = client.get(
-                f"{settings.ebird_api_url}/ref/taxonomy/languages",
+                f"{settings.ebird_api_url}/ref/taxonomy/ebird",
+                params={"fmt": "json"},
                 headers={"X-eBirdApiToken": settings.ebird_api_key or ""},
             )
     except httpx.HTTPError:
@@ -393,6 +415,15 @@ def ebird_taxonomy_failure(db: Session | None = None) -> str | None:
         return None
     if resp.status_code != 200:
         return f"eBird respondió HTTP {resp.status_code}."
+    try:
+        payload = resp.json()
+    except ValueError:
+        return "eBird respondió algo que no es JSON (¿portal cautivo o proxy?)."
+    if isinstance(payload, list) and not payload:
+        return (
+            "La clave es válida (HTTP 200) pero la taxonomía llega vacía: "
+            "revisa «Ver detalle» y la red del contenedor."
+        )
     return None
 
 
@@ -429,14 +460,26 @@ def ebird_taxonomy_cached(db: Session | None, locale: str) -> list[dict]:
     """
     if not ebird_enabled():
         raise SourceAvailable("ebird")
-    payload = fetch_json(
-        db,
-        "ebird",
-        f"{settings.ebird_api_url}/ref/taxonomy/ebird",
-        {"fmt": "json", "locale": locale, "species": "all"},
-        headers={"X-eBirdApiToken": settings.ebird_api_key or ""},
-        hours=settings.ebird_taxonomy_cache_hours,
-    )
+    payload = _ebird_taxonomy_request(db, locale)
+
+    if isinstance(payload, list) and not payload:
+        # eBird devuelve una lista VACÍA (HTTP 200) si un parámetro no es válido
+        # en lugar de dar error. Antes de rendirse, se prueban idiomas.
+        for fallback in ("en", None):
+            if fallback == locale:
+                continue
+            payload = _ebird_taxonomy_request(db, fallback)
+            if payload:
+                log.warning(
+                    "eBird no devolvió taxonomía con locale=%r; se usa %r", locale, fallback
+                )
+                break
+        if not payload:
+            raise ExternalError(
+                "ebird",
+                "eBird acepta la clave pero devuelve una taxonomía vacía. "
+                "Revisa «Ver detalle» en Ajustes para ver las variantes probadas.",
+            )
     if not isinstance(payload, list):
         # Pasa cuando un proxy/portal devuelve HTML o un objeto de error.
         raise ExternalError(
@@ -445,6 +488,27 @@ def ebird_taxonomy_cached(db: Session | None, locale: str) -> list[dict]:
             "clave rechazada?). Prueba «Probar clave» en Ajustes.",
         )
     return payload
+
+
+def _ebird_taxonomy_request(db: Session | None, locale: str | None) -> Any:
+    """Una petición a la taxonomía de eBird.
+
+    OJO: `/ref/taxonomy/ebird` solo admite `species=recent|merlin`. Enviar
+    `species=all` (como se hacía antes) devuelve **HTTP 200 con una lista
+    vacía**: la fuente responde «bien» pero sin datos, que es exactamente el
+    síntoma de «0 resultados» y de `items: 0` en el diagnóstico.
+    """
+    params: dict[str, Any] = {"fmt": "json"}
+    if locale:
+        params["locale"] = locale
+    return fetch_json(
+        db,
+        "ebird",
+        f"{settings.ebird_api_url}/ref/taxonomy/ebird",
+        params,
+        headers={"X-eBirdApiToken": settings.ebird_api_key or ""},
+        hours=settings.ebird_taxonomy_cache_hours,
+    )
 
 
 def ebird_common_names(db: Session, locale: str) -> dict[str, str]:

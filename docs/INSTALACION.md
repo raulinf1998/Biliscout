@@ -526,6 +526,10 @@ Notas:
 - Sin clave no se rompe nada: la búsqueda usa GBIF y Wikipedia, y la creación
   manual siempre funciona.
 - La clave no se muestra nunca en la interfaz: solo sus 4 últimos caracteres.
+- Si «Ver detalle» muestra `"items": 0` con `http_status: 200`, eBird acepta la
+  clave pero no entrega datos: revisa el bloque `variants` (con `locale=es`,
+  `locale=en` y sin idioma). Biliscout ya prueba esos idiomas automáticamente y
+  cachea la respuesta; si los tres salen a 0, el bloqueo es de red/proxy.
 - Si buscas y no aparece **nada** de ninguna fuente (`GBIF: 0 · eBird: 0`), abre
   **Ajustes → eBird → «Ver detalle»**: muestra el código HTTP de eBird, cuántas
   especies devuelve y las claves del primer registro, sin exponer la clave (solo

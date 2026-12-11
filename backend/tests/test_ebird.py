@@ -192,3 +192,51 @@ def test_taxonomia_se_cachea_una_sola_vez(db, monkeypatch):
     # Segunda búsqueda: los dos idiomas ya están en la caché de PostgreSQL.
     assert calls.count("es") == 1, calls
     assert calls.count("en") == 1, calls
+
+
+# --------------------------------------------------------------------------
+# Causa del «0 resultados» en producción: parámetro no válido.
+# eBird responde HTTP 200 con una lista VACÍA si `species` no es
+# recent|merlin; la app lo interpretaba como "no hay especies".
+# --------------------------------------------------------------------------
+def test_no_se_envia_especies_all(db, monkeypatch):
+    enviados: list[dict] = []
+
+    def capture(db_, source, url, params=None, **kw):
+        enviados.append(dict(params or {}))
+        return TAXONOMY_ES
+
+    monkeypatch.setattr(config.settings, "ebird_api_key", "clave-de-prueba")
+    monkeypatch.setattr(external, "fetch_json", capture)
+    external.ebird_taxonomy(db, "pito")
+    assert enviados, "no se consultó la taxonomía"
+    assert all("species" not in p for p in enviados), enviados
+
+
+def test_lista_vacia_cae_al_siguiente_idioma(db, monkeypatch):
+    """Si `locale=es` viene vacío, se reintenta con inglés y sin locale."""
+
+    def fetch(db_, source, url, params=None, **kw):
+        locale = (params or {}).get("locale")
+        if locale == "es":
+            return []
+        return TAXONOMY_EN
+
+    monkeypatch.setattr(config.settings, "ebird_api_key", "clave-de-prueba")
+    monkeypatch.setattr(external, "fetch_json", fetch)
+    rows = external.ebird_taxonomy(db, "eurasian")
+    assert rows and rows[0]["external_id"] == "grnwoo1"
+    # y el nombre en inglés se usa como name_en, no como name_es
+    assert rows[0]["name_en"] == "Eurasian Green Woodpecker"
+
+
+def test_taxonomia_vacia_del_todo_da_error_explicito(db, monkeypatch):
+    monkeypatch.setattr(config.settings, "ebird_api_key", "clave-de-prueba")
+    monkeypatch.setattr(external, "fetch_json", lambda *a, **k: [])
+    try:
+        external.ebird_taxonomy(db, "pito")
+    except external.ExternalError as exc:
+        assert "vacía" in exc.message
+        assert "Ver detalle" in exc.message
+    else:  # pragma: no cover
+        raise AssertionError("una taxonomía vacía no debe tratarse como 'sin resultados'")
