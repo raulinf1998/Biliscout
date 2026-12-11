@@ -33,6 +33,20 @@ export function SettingsPage() {
   const [token, setToken] = useState(localStorage.getItem("biliscout.apiToken") ?? "");
   const [cleared, setCleared] = useState(false);
   const [checks, setChecks] = useState<Record<string, { ok: boolean; message: string | null; loading: boolean }>>({});
+  const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+
+  const ebirdDetail = async () => {
+    setDetailLoading(true);
+    try {
+      const res = await api.post<{ detail: Record<string, unknown> }>("/api/settings/check/ebird-detalle");
+      setDetail(res.detail);
+    } catch (e) {
+      setDetail({ error: (e as ApiError).message });
+    } finally {
+      setDetailLoading(false);
+    }
+  };
 
   const check = async (source: "ebird" | "gbif" | "wikipedia") => {
     setChecks((c) => ({ ...c, [source]: { ok: false, message: null, loading: true } }));
@@ -217,6 +231,14 @@ export function SettingsPage() {
                   >
                     <RefreshCw size={12} /> {checks.ebird?.loading ? "Comprobando…" : "Probar clave"}
                   </button>
+                  <button
+                    className="btn btn-sm btn-ghost"
+                    style={{ marginLeft: 6 }}
+                    disabled={detailLoading}
+                    onClick={ebirdDetail}
+                  >
+                    {detailLoading ? "…" : "Ver detalle"}
+                  </button>
                   {checks.ebird && !checks.ebird.loading && (
                     <div style={{ marginTop: 8, fontSize: 11.5 }}>
                       {checks.ebird.ok ? (
@@ -229,6 +251,14 @@ export function SettingsPage() {
                         </span>
                       )}
                     </div>
+                  )}
+                  {detail && (
+                    <pre
+                      className="mono"
+                      style={{ marginTop: 8, fontSize: 10.5, whiteSpace: "pre-wrap", wordBreak: "break-word", background: "var(--surface-2)", padding: 10, borderRadius: 8, maxHeight: 260, overflow: "auto" }}
+                    >
+                      {JSON.stringify(detail, null, 2)}
+                    </pre>
                   )}
                 </div>
               </div>

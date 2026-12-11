@@ -115,11 +115,12 @@ def fetch_json(
     except ExternalError:
         raise
     except httpx.HTTPStatusError as exc:
+        message = _http_error_message(source, exc.response)
         stale = cache_get(db, source, url, params, allow_expired=True)
         if stale is not None and allow_stale:
-            log.warning("fallo %s, usando caché caducada: %s", source, exc)
+            log.warning("fallo %s, usando caché caducada: %s", source, message)
             return stale
-        raise ExternalError(source, f"HTTP {exc.response.status_code}") from exc
+        raise ExternalError(source, message) from exc
     except (httpx.HTTPError, ValueError) as exc:
         stale = cache_get(db, source, url, params, allow_expired=True)
         if stale is not None and allow_stale:
@@ -128,6 +129,30 @@ def fetch_json(
         raise ExternalError(source, "sin conexión con la fuente externa") from exc
     cache_put(db, source, url, params, payload, hours=hours)
     return payload
+
+
+def _http_error_message(source: str, response: httpx.Response) -> str:
+    """Mensaje legible de un fallo HTTP: código + pista del cuerpo.
+
+    Sin esto, un 401 de eBird o un HTML de un portal cautivo se veían como un
+    simple «HTTP 401» sin decir qué había que corregir.
+    """
+    status = response.status_code
+    try:
+        body = response.text or ""
+    except Exception:  # noqa: BLE001 - cuerpo no legible
+        body = ""
+    if status in (401, 403):
+        return (
+            f"HTTP {status}: la fuente rechazó la clave o el acceso. Revisa la clave "
+            "y «Probar clave» en Ajustes."
+        )
+    if status == 429:
+        return "HTTP 429: límite de peticiones alcanzado; espera unos minutos."
+    snippet = " ".join(body.strip().split())[:120]
+    if snippet.startswith("<"):
+        snippet = "(respuesta HTML, no JSON: puede ser un portal cautivo o un proxy)"
+    return f"HTTP {status}" + (f": {snippet}" if snippet else "")
 
 
 # --------------------------------------------------------------------- GBIF
@@ -297,6 +322,58 @@ def ebird_enabled() -> bool:
     return bool(settings.ebird_api_key)
 
 
+def ebird_diagnose(db: Session | None = None) -> dict:
+    """Diagnóstico de eBird: ¿la clave vale? ¿qué forma tiene la respuesta?
+
+    Devuelve datos SIN la clave (solo sus 4 últimos caracteres), para poder
+    pegarlos en un informe sin exponer nada.
+    """
+    info: dict = {
+        "key_configured": ebird_enabled(),
+        "key_hint": ("…" + settings.ebird_api_key[-4:]) if settings.ebird_api_key else None,
+        "url": settings.ebird_api_url,
+        "http_status": None,
+        "kind": None,  # list | dict | other
+        "items": 0,
+        "sample_keys": [],
+        "error": None,
+    }
+    if not ebird_enabled():
+        info["error"] = "EBIRD_API_KEY vacía: el backend no la ha leído."
+        return info
+    url = f"{settings.ebird_api_url}/ref/taxonomy/ebird"
+    params = {"fmt": "json", "locale": "es", "species": "all"}
+    try:
+        with _client() as client:
+            resp = client.get(
+                url, params=params, headers={"X-eBirdApiToken": settings.ebird_api_key or ""}
+            )
+    except httpx.HTTPError as exc:
+        info["error"] = f"sin conexión con api.ebird.org ({type(exc).__name__})"
+        return info
+    info["http_status"] = resp.status_code
+    if resp.status_code != 200:
+        info["error"] = f"eBird respondió HTTP {resp.status_code}: {resp.text[:200]}"
+        return info
+    try:
+        payload = resp.json()
+    except ValueError:
+        info["error"] = f"respuesta no JSON: {resp.text[:120]!r}"
+        return info
+    info["kind"] = type(payload).__name__
+    if isinstance(payload, list):
+        info["items"] = len(payload)
+        if payload and isinstance(payload[0], dict):
+            info["sample_keys"] = sorted(payload[0].keys())[:12]
+            info["sample"] = {
+                k: payload[0].get(k) for k in ("speciesCode", "sciName", "comName") if k in payload[0]
+            }
+    elif isinstance(payload, dict):
+        info["top_keys"] = sorted(payload.keys())[:10]
+        info["error"] = "eBird devolvió un objeto, no una lista de especies."
+    return info
+
+
 def ebird_taxonomy_failure(db: Session | None = None) -> str | None:
     """Prueba la clave de eBird. Devuelve None si funciona o el motivo del fallo."""
     if not ebird_enabled():
@@ -327,6 +404,21 @@ def normalize_name(text: str | None) -> str:
     return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
 
 
+def _ebird_error_message(status: int, body: str) -> str:
+    body = (body or "").strip()
+    if status in (401, 403):
+        return (
+            f"eBird rechazó la clave (HTTP {status}). Comprueba que EBIRD_API_KEY está "
+            "completa y sin comillas."
+        )
+    if status == 429:
+        return "límite de peticiones de eBird alcanzado (HTTP 429); espera unos minutos."
+    snippet = body[:120].replace("\n", " ")
+    if snippet.startswith("<"):
+        snippet = "(respuesta HTML, no JSON)"
+    return f"eBird respondió HTTP {status}: {snippet}"
+
+
 def ebird_taxonomy_cached(db: Session | None, locale: str) -> list[dict]:
     """Taxonomía completa de eBird, cacheada aparte por idioma.
 
@@ -345,7 +437,14 @@ def ebird_taxonomy_cached(db: Session | None, locale: str) -> list[dict]:
         headers={"X-eBirdApiToken": settings.ebird_api_key or ""},
         hours=settings.ebird_taxonomy_cache_hours,
     )
-    return payload or []
+    if not isinstance(payload, list):
+        # Pasa cuando un proxy/portal devuelve HTML o un objeto de error.
+        raise ExternalError(
+            "ebird",
+            "la taxonomía de eBird no llegó como lista (¿proxy, portal cautivo o "
+            "clave rechazada?). Prueba «Probar clave» en Ajustes.",
+        )
+    return payload
 
 
 def ebird_common_names(db: Session, locale: str) -> dict[str, str]:

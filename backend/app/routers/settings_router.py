@@ -43,6 +43,9 @@ def check_source(source: str):
     if source == "ebird":
         problem = external.ebird_taxonomy_failure(db=None)
         return {"source": "ebird", "ok": problem is None, "message": problem}
+    if source == "ebird-detalle":
+        info = external.ebird_diagnose(db=None)
+        return {"source": "ebird", "ok": not info.get("error"), "message": info.get("error"), "detail": info}
     if source == "gbif":
         try:
             external.fetch_json(None, "gbif", f"{settings.gbif_api_url}/species/suggest", {"q": "picus", "limit": 1})

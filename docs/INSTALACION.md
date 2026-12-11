@@ -526,6 +526,10 @@ Notas:
 - Sin clave no se rompe nada: la búsqueda usa GBIF y Wikipedia, y la creación
   manual siempre funciona.
 - La clave no se muestra nunca en la interfaz: solo sus 4 últimos caracteres.
+- Si buscas y no aparece **nada** de ninguna fuente (`GBIF: 0 · eBird: 0`), abre
+  **Ajustes → eBird → «Ver detalle»**: muestra el código HTTP de eBird, cuántas
+  especies devuelve y las claves del primer registro, sin exponer la clave (solo
+  sus 4 últimos caracteres). Útil para pegar en un informe.
 - **No verás resultados separados de eBird si GBIF ya devolvió esa especie**: la
   búsqueda elimina duplicados por nombre científico y conserva GBIF. La línea
   «Consultadas: gbif, ebird · GBIF: 3 · eBird: 0» bajo el buscador confirma que
