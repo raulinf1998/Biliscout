@@ -224,8 +224,11 @@ conservación de la primera fecha, imágenes (validación, miniaturas, borrado f
 objetivos que se autocompletan, logros, idempotencia del sync y protección por token.
 
 ```bash
-cd frontend && npm run typecheck && npm run build
+cd frontend && npm test && npm run typecheck && npm run build
 ```
+
+`npm test` comprueba, entre otras cosas, que **ninguna sección de la app quede
+sin acceso desde el teléfono** (barra inferior + menú «Más»).
 
 ---
 

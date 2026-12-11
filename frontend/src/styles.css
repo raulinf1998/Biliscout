@@ -524,9 +524,54 @@ button { font-family: inherit; }
     padding: 6px 4px; border-radius: 10px; color: var(--ink-3);
     font-size: 9.5px; font-weight: 600; flex: 1; min-width: 0;
   }
+  .mobile-nav-item {
+    background: none; border: 0; cursor: pointer; color: inherit; font-family: inherit;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .mobile-nav-item svg { flex: none; }
   .mobile-nav-item span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mobile-nav-item.active { color: var(--accent); background: var(--accent-soft); }
+
+  /* Botón de cierre del menú lateral del escritorio y hojas: solo táctil */
+  .sheet-backdrop {
+    position: fixed; inset: 0; z-index: 70;
+    background: rgba(0, 0, 0, 0.45);
+    animation: fadeIn 140ms ease-out;
+  }
+  .sheet {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 71;
+    background: var(--card);
+    border-top-left-radius: 18px; border-top-right-radius: 18px;
+    border-top: 1px solid var(--line);
+    padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
+    box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.25);
+    max-height: 82vh; overflow-y: auto;
+    animation: sheetUp 180ms ease-out;
+  }
+  .sheet-handle {
+    width: 38px; height: 4px; border-radius: 999px; margin: 2px auto 12px;
+    background: var(--line);
+  }
+  .sheet-title {
+    font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase;
+    color: var(--ink-4); margin-bottom: 10px;
+  }
+  .sheet-item {
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px 12px; border-radius: 12px; color: var(--ink-2);
+    border: 1px solid transparent;
+  }
+  .sheet-item.active { color: var(--accent); background: var(--accent-soft); border-color: var(--line); }
 }
+
+@keyframes sheetUp { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+/* Nada debe provocar scroll horizontal en el teléfono: claves de API, rutas de
+   fichero y nombres científicos largos se parten en lugar de desbordar. */
+.mono, code, pre, .sci { overflow-wrap: anywhere; word-break: break-word; }
+.page { max-width: 100%; }
+input, select, textarea, button { max-width: 100%; }
 
 @media (max-width: 720px) {
   .grid-2, .grid-3 { grid-template-columns: 1fr; }

@@ -1,45 +1,45 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
-  Home, BookOpen, PlusCircle, Map as MapIcon, Camera, Target, Award,
-  BarChart3, Settings as SettingsIcon, Search, Moon, Sun, Wifi, WifiOff,
-  RefreshCw, Plus, Binoculars,
+  Search, Moon, Sun, Wifi, WifiOff, RefreshCw, Plus, Binoculars, Menu, X,
 } from "lucide-react";
 import clsx from "clsx";
 import { useTheme } from "../hooks/useTheme";
 import { useOnline, usePendingSync } from "../hooks/useSyncStatus";
-
-const NAV = [
-  { to: "/", label: "Inicio", icon: Home, group: "principal" },
-  { to: "/pokedex", label: "Pokédex", icon: BookOpen, group: "principal" },
-  { to: "/anadir", label: "Añadir especie", icon: PlusCircle, group: "principal" },
-  { to: "/mapa", label: "Mapa", icon: MapIcon, group: "principal" },
-  { to: "/album", label: "Álbum", icon: Camera, group: "colección" },
-  { to: "/objetivos", label: "Objetivos", icon: Target, group: "colección" },
-  { to: "/logros", label: "Logros", icon: Award, group: "colección" },
-  { to: "/estadisticas", label: "Estadísticas", icon: BarChart3, group: "colección" },
-  { to: "/ajustes", label: "Ajustes", icon: SettingsIcon, group: "sistema" },
-];
-
-const MOBILE_NAV = [
-  { to: "/", label: "Inicio", icon: Home },
-  { to: "/pokedex", label: "Pokédex", icon: BookOpen },
-  { to: "/anadir", label: "Añadir", icon: Plus },
-  { to: "/mapa", label: "Mapa", icon: MapIcon },
-  { to: "/album", label: "Álbum", icon: Camera },
-];
+import { NAV, MOBILE_NAV, MOBILE_MORE, MORE_PATHS } from "../lib/navigation";
 
 export function Shell() {
   const { theme, toggle } = useTheme();
   const online = useOnline();
   const { pending, syncing, syncNow } = usePendingSync();
   const [query, setQuery] = useState("");
+  const [moreOpen, setMoreOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
 
   useEffect(() => {
     window.scrollTo({ top: 0 });
   }, [location.pathname]);
+
+  // Al cambiar de página (o pulsar atrás) el menú se cierra solo.
+  useEffect(() => {
+    setMoreOpen(false);
+  }, [location.pathname]);
+
+  // Con el menú abierto, Escape lo cierra y el fondo no hace scroll.
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMoreOpen(false);
+    document.addEventListener("keydown", onKey);
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = previous;
+    };
+  }, [moreOpen]);
+
+  const onMorePath = MORE_PATHS.includes(location.pathname);
 
   const submitSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -119,7 +119,7 @@ export function Shell() {
 
         <Outlet />
 
-        <nav className="mobile-nav">
+        <nav className="mobile-nav" aria-label="Navegación principal">
           {MOBILE_NAV.map((item) => (
             <NavLink
               key={item.to}
@@ -131,7 +131,58 @@ export function Shell() {
               <span>{item.label}</span>
             </NavLink>
           ))}
+          <button
+            type="button"
+            className={clsx("mobile-nav-item", (moreOpen || onMorePath) && "active")}
+            onClick={() => setMoreOpen((v) => !v)}
+            aria-expanded={moreOpen}
+            aria-controls="mobile-more"
+            aria-label="Más secciones"
+          >
+            {moreOpen ? <X size={19} strokeWidth={1.9} /> : <Menu size={19} strokeWidth={1.9} />}
+            <span>Más</span>
+          </button>
         </nav>
+
+        {moreOpen && (
+          <>
+            <div className="sheet-backdrop" onClick={() => setMoreOpen(false)} />
+            <div
+              id="mobile-more"
+              className="sheet"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Más secciones"
+            >
+              <div className="sheet-handle" />
+              <div className="sheet-title">Más secciones</div>
+              <div className="stack gap-6">
+                {MOBILE_MORE.map((item) => (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    className={({ isActive }) => clsx("sheet-item", isActive && "active")}
+                  >
+                    <item.icon size={18} strokeWidth={1.8} />
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 600, fontSize: 14 }}>{item.label}</div>
+                      <div className="muted" style={{ fontSize: 11.5 }}>{item.desc}</div>
+                    </div>
+                  </NavLink>
+                ))}
+              </div>
+              <div className="stack gap-8" style={{ marginTop: 14 }}>
+                <SyncStatus online={online} pending={pending} syncing={syncing} onSync={syncNow} />
+                <div className="row gap-8">
+                  <button className="btn btn-outline btn-block" onClick={toggle}>
+                    {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
+                    {theme === "dark" ? "Modo claro" : "Modo oscuro"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

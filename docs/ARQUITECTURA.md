@@ -105,6 +105,25 @@ encargo pide evitar.
 
 ---
 
+## 5 bis. Navegación móvil (regla que no se puede romper)
+
+Por debajo de 1080 px la barra lateral desaparece y solo hay una barra inferior
+con **cinco destinos**. Cualquier sección nueva debe entrar en el menú **«Más»**
+(hoja inferior con Objetivos, Logros, Estadísticas, Ajustes, estado de
+sincronización y cambio de tema), o el teléfono se queda sin forma de abrirla.
+
+La navegación está definida en un único sitio (`src/lib/navigation.ts`) y una
+prueba (`src/__tests__/navigation.test.ts`) falla si:
+
+- una ruta de `App.tsx` no aparece en el menú,
+- una sección del escritorio no es alcanzable en móvil,
+- la barra inferior pasa de 5 destinos,
+- o se repite un destino.
+
+Ejecutar: `cd frontend && npm test`.
+
+---
+
 ## 6. Rendimiento
 
 - Índices en `scientific_name`, `name_es`, `discovered`, `rarity_category`, fechas.
@@ -136,5 +155,5 @@ encargo pide evitar.
 | Polígonos de distribución | GBIF no los da para todas las especies; eBird los tiene tras registro. Se dibujarán cuando haya fuente fiable. |
 | Migraciones Alembic | Solo si el esquema empieza a cambiar con datos reales. |
 | Edición de descubrimientos desde la UI | La API ya lo soporta (`PATCH /api/discoveries/{id}`); falta el formulario. |
-| Pruebas de UI automatizadas | Hoy hay 83 pruebas de backend + `tsc` y build del frontend. |
+| Pruebas de UI automatizadas | 83 pruebas de backend + 6 de navegación (`npm test`) + `tsc` y build. No hay pruebas de render en navegador real. |
 | Notificaciones de especies nuevas | Sin valor real sin fuente de avistamientos locales. |

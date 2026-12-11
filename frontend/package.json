@@ -8,21 +8,24 @@
     "dev": "vite --host 0.0.0.0",
     "lint": "oxlint",
     "typecheck": "tsc -b --noEmit",
-    "preview": "vite preview --host 0.0.0.0"
+    "preview": "vite preview --host 0.0.0.0",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "react-router-dom": "^7.1.1",
-    "leaflet": "^1.9.4",
-    "react-leaflet": "^5.0.0",
+    "clsx": "^2.1.1",
     "dexie": "^4.0.10",
-    "lucide-react": "^0.468.0",
     "framer-motion": "^11.15.0",
     "geolib": "^3.3.4",
-    "clsx": "^2.1.1"
+    "leaflet": "^1.9.4",
+    "lucide-react": "^0.468.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-leaflet": "^5.0.0",
+    "react-router-dom": "^7.1.1"
   },
   "devDependencies": {
+    "@types/leaflet": "^1.9.15",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
@@ -30,8 +33,8 @@
     "oxlint": "^1.94.0",
     "typescript": "~7.0.2",
     "vite": "^8.4.0",
-    "@types/leaflet": "^1.9.15",
     "vite-plugin-pwa": "^1.0.0",
+    "vitest": "^3.2.7",
     "workbox-window": "^7.3.0"
   }
 }
