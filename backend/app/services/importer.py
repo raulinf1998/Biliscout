@@ -170,48 +170,51 @@ def preview_gbif(db: Session, gbif_key: str) -> dict:
 
 
 def preview_ebird(db: Session, species_code: str) -> dict:
-    """Vista previa a partir del código eBird (p. ej. "grnwoo").
+    """Vista previa a partir del código eBird (p. ej. "grnwoo1" o "eurrob1").
 
-    `ebird_taxonomy` busca por nombre, así que un código no lo encontraría:
-    aquí se resuelve el código exacto en la lista de especies.
+    Se pide solo esa especie (`?species=<código>`), en español y en inglés.
     """
     if not external.ebird_enabled():
         raise external.SourceAvailable("ebird")
-    payload = external.fetch_json(
-        db,
-        "ebird",
-        f"{settings.ebird_api_url}/ref/taxonomy/ebird",
-        {"fmt": "json", "locale": "es", "species": "all"},
-        headers={"X-eBirdApiToken": settings.ebird_api_key or ""},
-    )
-    rec = next(
-        (sp for sp in payload or [] if sp.get("speciesCode") == species_code),
-        None,
-    )
+    rec = external.ebird_species_record(db, species_code)
     if rec is None:
-        raise external.ExternalError("ebird", f"código de especie «{species_code}» no encontrado")
+        raise external.ExternalError(
+            "ebird",
+            f"código de especie «{species_code}» no encontrado en la taxonomía de eBird",
+        )
 
-    try:
-        names_en = external.ebird_common_names(db, "en")
-    except (external.ExternalError, external.SourceAvailable):
-        names_en = {}
+    sci = rec.get("sciName")
+    name_es = rec.get("comName")
+    name_en = rec.get("comNameEn")
+    url = f"https://ebird.org/species/{species_code}"
 
     fields = {
-        "scientific_name": rec.get("sciName"),
-        "name_es": rec.get("comName"),
-        "name_en": names_en.get(species_code),
+        "scientific_name": sci,
+        "name_es": name_es,
+        "name_en": name_en,
         "family_name": rec.get("familyComName") or rec.get("familySciName"),
         "order_name": rec.get("order"),
         "class_name": "Aves",
-        "rank": "SPECIES",
+        # Categoría eBird: species / issf (subespecie) / slash / spuh / hybrid / form
+        "rank": "SUBSPECIES" if rec.get("category") == "issf" else "SPECIES",
+        "genus": (sci or "").split(" ")[0] if sci else None,
     }
-    url = f"https://ebird.org/species/{species_code}"
 
-    # eBird no aporta textos: la descripción (secundaria) se pide a Wikipedia.
-    warnings = ["eBird aporta taxonomía y nombres; la descripción se toma de Wikipedia (CC BY-SA)."]
+    warnings = [
+        "eBird aporta taxonomía, nombres y categoría; no textos descriptivos: "
+        "la descripción se toma de Wikipedia (CC BY-SA).",
+    ]
+    if rec.get("category") and rec["category"] != "species":
+        warnings.append(
+            f"eBird clasifica este taxón como «{rec['category']}» "
+            "(subespecie, híbrido o grupo), no como especie plena."
+        )
+    if not name_en:
+        warnings.append("eBird no tiene nombre común en inglés para este taxón.")
+
     wiki = None
     if settings.enable_external_lookup:
-        for title in (rec.get("sciName"), rec.get("comName")):
+        for title in (sci, name_es):
             if not title:
                 continue
             try:
@@ -230,8 +233,6 @@ def preview_ebird(db: Session, species_code: str) -> dict:
         else:
             warnings.append("Wikipedia no tiene artículo introductorio: la descripción queda vacía.")
 
-    # Procedencia: cada campo de su fuente real (nunca se atribuye a eBird lo que
-    # viene de Wikipedia).
     field_sources = [
         {
             "field_name": k,
@@ -262,8 +263,8 @@ def preview_ebird(db: Session, species_code: str) -> dict:
         "fields": {k: v for k, v in fields.items() if v not in (None, "")},
         "field_sources": field_sources,
         "warnings": warnings,
-        "missing": [f for f in ("description", "name_en") if not fields.get(f)],
-        "scientific_name": fields.get("scientific_name"),
+        "missing": [f for f in ("description", "name_en", "family_name") if not fields.get(f)],
+        "scientific_name": sci,
         "external_ids": [{"source": "ebird", "external_id": species_code, "url": url}],
     }
 

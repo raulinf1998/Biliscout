@@ -39,6 +39,7 @@ export function AddSpecies() {
   const [searchInfo, setSearchInfo] = useState<string | null>(null);
   const [selected, setSelected] = useState<ExternalCandidate | null>(null);
   const [preview, setPreview] = useState<any | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [importing, setImporting] = useState(false);
   const [imported, setImported] = useState<SpeciesDetail | null>(null);
@@ -92,11 +93,12 @@ export function AddSpecies() {
     setSelected(cand);
     setPreviewLoading(true);
     setError(null);
+    setPreviewError(null);
     try {
       const p = await api.get<any>(`/api/external/preview/${cand.source}/${cand.external_id}`);
       setPreview(p);
     } catch (err) {
-      setError((err as ApiError).message);
+      setPreviewError((err as ApiError).message);
       setPreview(null);
     } finally {
       setPreviewLoading(false);
@@ -247,7 +249,8 @@ export function AddSpecies() {
             ) : !preview ? (
               <div style={{ padding: 22 }}>
                 <Notice tone="warn">
-                  No se ha podido obtener la ficha de esta especie. Puedes crearla manualmente.
+                  No se ha podido obtener la ficha de esta especie
+                  {previewError ? `: ${previewError}` : "."} Puedes crearla manualmente.
                 </Notice>
                 <button className="btn btn-outline" style={{ marginTop: 12 }} onClick={() => setMode("manual")}>
                   <PenLine size={14} /> Crear a mano

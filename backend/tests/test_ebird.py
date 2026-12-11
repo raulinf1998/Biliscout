@@ -56,10 +56,16 @@ def test_nombre_ingles_no_es_el_espanol(db, monkeypatch):
 
 
 def test_preview_por_codigo_de_especie(db, monkeypatch):
-    """El código de eBird (grnwoo1) no es un nombre: hay que resolverlo aparte."""
+    """El código de eBird (grnwoo1) se pide con ?species=<código>."""
+    pedidos: list[dict] = []
+
+    def fetch(db_, source, url, params=None, **kw):
+        pedidos.append(dict(params or {}))
+        return _fetch(db_, source, url, params, **kw)
+
     monkeypatch.setattr(config.settings, "ebird_api_key", "clave-de-prueba")
     monkeypatch.setattr(config.settings, "enable_external_lookup", True)
-    monkeypatch.setattr(external, "fetch_json", _fetch)
+    monkeypatch.setattr(external, "fetch_json", fetch)
 
     preview = importer.preview_ebird(db, "grnwoo1")
     assert preview["fields"]["scientific_name"] == "Picus viridis"
@@ -71,11 +77,18 @@ def test_preview_por_codigo_de_especie(db, monkeypatch):
     assert by_field["description"]["license"] == "CC BY-SA 4.0"
     assert preview["missing"] == []
     assert preview["external_ids"][0]["external_id"] == "grnwoo1"
+    # Solo se pide esa especie, nunca el listado completo.
+    taxo = [p for p in pedidos if "species" in p]
+    assert taxo and all(p["species"] == "grnwoo1" for p in taxo), pedidos
 
 
 def test_codigo_desconocido_da_error_claro(db, monkeypatch):
+    def fetch(db_, source, url, params=None, **kw):
+        # La API real devuelve [] cuando el código no existe.
+        return []
+
     monkeypatch.setattr(config.settings, "ebird_api_key", "clave-de-prueba")
-    monkeypatch.setattr(external, "fetch_json", _fetch)
+    monkeypatch.setattr(external, "fetch_json", fetch)
     try:
         importer.preview_ebird(db, "nope999")
     except external.ExternalError as exc:
@@ -240,3 +253,37 @@ def test_taxonomia_vacia_del_todo_da_error_explicito(db, monkeypatch):
         assert "Ver detalle" in exc.message
     else:  # pragma: no cover
         raise AssertionError("una taxonomía vacía no debe tratarse como 'sin resultados'")
+
+
+def test_preview_no_envia_species_all(db, monkeypatch):
+    """Regresión del error «código no encontrado»: `species=all` no es válido."""
+    pedidos: list[dict] = []
+
+    def fetch(db_, source, url, params=None, **kw):
+        pedidos.append(dict(params or {}))
+        if (params or {}).get("species") == "eurrob1":
+            return [{"speciesCode": "eurrob1", "sciName": "Erithacus rubecula",
+                     "comName": "Petirrojo europeo", "familyComName": "Papamoscas del Viejo Mundo",
+                     "order": "Passeriformes", "category": "species"}]
+        return []
+
+    monkeypatch.setattr(config.settings, "ebird_api_key", "clave-de-prueba")
+    monkeypatch.setattr(config.settings, "enable_external_lookup", False)
+    monkeypatch.setattr(external, "fetch_json", fetch)
+    preview = importer.preview_ebird(db, "eurrob1")
+    assert preview["fields"]["name_es"] == "Petirrojo europeo"
+    assert all(p.get("species") != "all" for p in pedidos), pedidos
+
+
+def test_subespecie_se_marca_como_tal(db, monkeypatch):
+    def fetch(db_, source, url, params=None, **kw):
+        return [{"speciesCode": "piggul1", "sciName": "Pica pica bottanensis",
+                 "comName": "Urraca de Botan", "category": "issf",
+                 "familyComName": "Corvidae", "order": "Passeriformes"}]
+
+    monkeypatch.setattr(config.settings, "ebird_api_key", "clave-de-prueba")
+    monkeypatch.setattr(config.settings, "enable_external_lookup", False)
+    monkeypatch.setattr(external, "fetch_json", fetch)
+    preview = importer.preview_ebird(db, "piggul1")
+    assert preview["fields"]["rank"] == "SUBSPECIES"
+    assert any("subespecie" in w for w in preview["warnings"])

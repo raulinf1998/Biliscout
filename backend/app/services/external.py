@@ -349,6 +349,7 @@ def ebird_diagnose(db: Session | None = None) -> dict:
                 ("locale=es", {"fmt": "json", "locale": "es"}),
                 ("locale=en", {"fmt": "json", "locale": "en"}),
                 ("sin locale", {"fmt": "json"}),
+                ("una especie", {"fmt": "json", "species": "grnwoo1"}),
             ):
                 try:
                     r = client.get(
@@ -490,7 +491,32 @@ def ebird_taxonomy_cached(db: Session | None, locale: str) -> list[dict]:
     return payload
 
 
-def _ebird_taxonomy_request(db: Session | None, locale: str | None) -> Any:
+def ebird_species_record(db: Session | None, species_code: str) -> dict | None:
+    """Registro de UNA especie en la taxonomía, con nombre en español e inglés.
+
+    Pedir `?species=<código>` devuelve solo esas filas (una petición pequeña),
+    en lugar de descargar las ~11.000 especies para buscar una.
+    """
+    if not ebird_enabled():
+        raise SourceAvailable("ebird")
+    es_rows = _ebird_taxonomy_request(db, "es", species_code)
+    if not isinstance(es_rows, list) or not es_rows:
+        return None
+    rec = dict(es_rows[0])
+    try:
+        en_rows = _ebird_taxonomy_request(db, "en", species_code)
+    except ExternalError:
+        en_rows = []
+    if isinstance(en_rows, list) and en_rows:
+        en = en_rows[0]
+        rec["comNameEn"] = en.get("comName")
+        # Se conserva el nombre científico del registro español (mismo taxón).
+    return rec
+
+
+def _ebird_taxonomy_request(
+    db: Session | None, locale: str | None, species: str | None = None
+) -> Any:
     """Una petición a la taxonomía de eBird.
 
     OJO: `/ref/taxonomy/ebird` solo admite `species=recent|merlin`. Enviar
@@ -501,6 +527,10 @@ def _ebird_taxonomy_request(db: Session | None, locale: str | None) -> Any:
     params: dict[str, Any] = {"fmt": "json"}
     if locale:
         params["locale"] = locale
+    if species:
+        # OJO: `species` son CÓDIGOS separados por comas (p. ej. "grnwoo1"),
+        # nunca la palabra "all".
+        params["species"] = species
     return fetch_json(
         db,
         "ebird",

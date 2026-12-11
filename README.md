@@ -234,6 +234,9 @@ sin acceso desde el teléfono** (barra inferior + menú «Más»).
 
 ## 6. Fuentes de datos y sus límites reales
 
+Detalle de campos, endpoints y **qué no existe** en la API de eBird:
+[`docs/EBIRD.md`](docs/EBIRD.md).
+
 | Fuente | Uso | Clave | Límite honesto |
 |---|---|---|---|
 | **GBIF** | taxonomía, nombres vernáculos, nº de registros, puntos de observación | No | No aporta textos de hábitat/biología. Los puntos son observaciones, no área de distribución. |

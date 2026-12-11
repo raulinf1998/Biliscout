@@ -526,6 +526,8 @@ Notas:
 - Sin clave no se rompe nada: la búsqueda usa GBIF y Wikipedia, y la creación
   manual siempre funciona.
 - La clave no se muestra nunca en la interfaz: solo sus 4 últimos caracteres.
+- Qué datos aporta exactamente eBird (y cuáles no existen en su API):
+  `docs/EBIRD.md`.
 - Si «Ver detalle» muestra `"items": 0` con `http_status: 200`, eBird acepta la
   clave pero no entrega datos: revisa el bloque `variants` (con `locale=es`,
   `locale=en` y sin idioma). Biliscout ya prueba esos idiomas automáticamente y
