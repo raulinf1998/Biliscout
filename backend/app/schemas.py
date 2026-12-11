@@ -337,6 +337,7 @@ class ExternalSearchResult(BaseModel):
     sources: list[str]
     errors: list[dict[str, str]] = []
     from_cache: bool = False
+    ebird_enabled: bool = False
 
 
 class ImportPreview(BaseModel):

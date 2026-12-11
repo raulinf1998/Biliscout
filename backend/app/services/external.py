@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import quote
@@ -75,6 +76,9 @@ def cache_put(
         row.payload = json.loads(json.dumps(payload))
     row.fetched_at = datetime.now(timezone.utc)
     row.expires_at = expires
+    # Con autoflush=False, sin esto dos consultas dentro de la misma petición
+    # volverían a salir a Internet.
+    db.flush()
     return row
 
 
@@ -95,6 +99,7 @@ def fetch_json(
     *,
     headers: dict | None = None,
     allow_stale: bool = True,
+    hours: int | None = None,
 ) -> Any:
     """GET JSON con caché. Si falla la red, recurre a caché caducada (marcada)."""
     cached = cache_get(db, source, url, params)
@@ -121,7 +126,7 @@ def fetch_json(
             log.warning("fallo %s, usando caché caducada: %s", source, exc)
             return stale
         raise ExternalError(source, "sin conexión con la fuente externa") from exc
-    cache_put(db, source, url, params, payload)
+    cache_put(db, source, url, params, payload, hours=hours)
     return payload
 
 
@@ -314,8 +319,22 @@ def ebird_taxonomy_failure(db: Session | None = None) -> str | None:
     return None
 
 
-def ebird_common_names(db: Session, locale: str) -> dict[str, str]:
-    """speciesCode → nombre común en el idioma pedido ("es", "en")."""
+def normalize_name(text: str | None) -> str:
+    """Minúsculas y sin tildes: «pito real», «aguila imperial», «Águila» coinciden igual."""
+    if not text:
+        return ""
+    decomposed = unicodedata.normalize("NFKD", text.lower())
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+
+
+def ebird_taxonomy_cached(db: Session | None, locale: str) -> list[dict]:
+    """Taxonomía completa de eBird, cacheada aparte por idioma.
+
+    La taxonomía son miles de especies y no cambia de un día para otro, así que
+    se guarda 7 días (o lo que diga EBIRD_TAXONOMY_CACHE_HOURS). Sin esta caché
+    cada búsqueda descargaba el listado entero y podía agotar el límite de
+    peticiones de eBird.
+    """
     if not ebird_enabled():
         raise SourceAvailable("ebird")
     payload = fetch_json(
@@ -324,7 +343,14 @@ def ebird_common_names(db: Session, locale: str) -> dict[str, str]:
         f"{settings.ebird_api_url}/ref/taxonomy/ebird",
         {"fmt": "json", "locale": locale, "species": "all"},
         headers={"X-eBirdApiToken": settings.ebird_api_key or ""},
+        hours=settings.ebird_taxonomy_cache_hours,
     )
+    return payload or []
+
+
+def ebird_common_names(db: Session, locale: str) -> dict[str, str]:
+    """speciesCode → nombre común en el idioma pedido ("es", "en")."""
+    payload = ebird_taxonomy_cached(db, locale)
     return {
         sp.get("speciesCode"): sp.get("comName")
         for sp in payload or []
@@ -336,15 +362,13 @@ def ebird_taxonomy(db: Session, query: str, limit: int = 8) -> list[dict]:
     """Busca en la taxonomía eBird (requiere EBIRD_API_KEY)."""
     if not ebird_enabled():
         raise SourceAvailable("ebird")
-    payload = fetch_json(
-        db,
-        "ebird",
-        f"{settings.ebird_api_url}/ref/taxonomy/ebird",
-        {"fmt": "json", "locale": "es", "species": "all"},
-        headers={"X-eBirdApiToken": settings.ebird_api_key or ""},
-    )
-    q = query.strip().lower()
-    matched = [sp for sp in payload or [] if q in (sp.get("sciName") or "").lower() or q in (sp.get("comName") or "").lower()][:limit]
+    payload = ebird_taxonomy_cached(db, "es")
+    q = normalize_name(query)
+    matched = [
+        sp
+        for sp in payload or []
+        if q in normalize_name(sp.get("sciName")) or q in normalize_name(sp.get("comName"))
+    ][:limit]
     # El endpoint devuelve UN idioma: sin esta segunda consulta, name_en acabaría
     # conteniendo el nombre en español.
     names_en: dict[str, str] = {}

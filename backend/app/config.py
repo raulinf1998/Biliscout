@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     enable_external_lookup: bool = True
     external_timeout_seconds: float = 12.0
     external_cache_hours: int = 24
+    # La taxonomía de eBird es un listado fijo de miles de especies: se cachea
+    # más tiempo para no gastar el límite de peticiones de la clave.
+    ebird_taxonomy_cache_hours: int = 168
 
     # Imágenes
     max_image_mb: int = 25

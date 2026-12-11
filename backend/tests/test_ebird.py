@@ -122,3 +122,73 @@ def test_comprobar_clave_rechazada(monkeypatch):
     monkeypatch.setattr(external, "_client", lambda: Client())
     msg = external.ebird_taxonomy_failure()
     assert msg and "401" in msg
+
+
+# --------------------------------------------------------------------------
+# Búsqueda: los resultados de eBird deben aparecer y decirse si no se consulta.
+# --------------------------------------------------------------------------
+def test_busqueda_incluye_ebird(client, monkeypatch):
+    monkeypatch.setattr(config.settings, "ebird_api_key", "clave-de-prueba")
+    monkeypatch.setattr(config.settings, "enable_external_lookup", True)
+    monkeypatch.setattr(external, "fetch_json", _fetch)
+    body = client.get("/api/external/search?q=pito").json()
+    assert body["ebird_enabled"] is True
+    assert "ebird" in body["sources"]
+    assert any(c["source"] == "ebird" for c in body["candidates"])
+    assert not [e for e in body["errors"] if e["source"] == "ebird"]
+
+
+def test_busqueda_sin_clave_lo_dice(client, monkeypatch):
+    monkeypatch.setattr(config.settings, "ebird_api_key", None)
+    monkeypatch.setattr(config.settings, "enable_external_lookup", True)
+    monkeypatch.setattr(external, "fetch_json", _fetch)
+    body = client.get("/api/external/search?q=pito").json()
+    assert body["ebird_enabled"] is False
+    assert "ebird" not in body["sources"]
+    avisos = [e for e in body["errors"] if e["source"] == "ebird"]
+    assert avisos and "EBIRD_API_KEY" in avisos[0]["message"]
+
+
+def test_busqueda_ignora_tildes_y_mayusculas(db, monkeypatch):
+    monkeypatch.setattr(config.settings, "ebird_api_key", "clave-de-prueba")
+    monkeypatch.setattr(external, "fetch_json", _fetch)
+    assert external.ebird_taxonomy(db, "PÍTO REAL")
+    assert external.ebird_taxonomy(db, "picus")
+
+
+def test_taxonomia_se_cachea_una_sola_vez(db, monkeypatch):
+    """Una caché por idioma: dos búsquedas no descargan el listado dos veces."""
+    calls: list[str] = []
+
+    class Resp:
+        status_code = 200
+
+        def __init__(self, payload):
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+        def raise_for_status(self):
+            return None
+
+    class Client:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def get(self, url, params=None, headers=None):
+            locale = (params or {}).get("locale")
+            calls.append(locale)
+            return Resp(TAXONOMY_EN if locale == "en" else TAXONOMY_ES)
+
+    monkeypatch.setattr(config.settings, "ebird_api_key", "clave-de-prueba")
+    monkeypatch.setattr(external, "_client", lambda: Client())
+
+    assert external.ebird_taxonomy(db, "pito")
+    assert external.ebird_taxonomy(db, "picus")
+    # Segunda búsqueda: los dos idiomas ya están en la caché de PostgreSQL.
+    assert calls.count("es") == 1, calls
+    assert calls.count("en") == 1, calls

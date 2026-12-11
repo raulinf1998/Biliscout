@@ -376,6 +376,7 @@ def external_search(q: str = Query(min_length=2), db: Session = Depends(get_db))
         except external.ExternalError as exc:
             errors.append({"source": "gbif", "message": exc.message})
 
+    ebird_on = external.ebird_enabled()
     if settings.enable_external_lookup and not q.strip().isdigit():
         try:
             candidates.extend(external.gbif_suggest(db, q))
@@ -422,8 +423,22 @@ def external_search(q: str = Query(min_length=2), db: Session = Depends(get_db))
         seen.add(key)
         unique.append(cand)
 
+    if not ebird_on:
+        errors.append(
+            {
+                "source": "ebird",
+                "message": "Sin clave de eBird: no se consulta. Añádela en .env (EBIRD_API_KEY) "
+                "y compruébala en Ajustes → Fuentes científicas.",
+            }
+        )
+
     return ExternalSearchResult(
-        query=q, candidates=unique[:30], sources=sources, errors=errors, from_cache=from_cache
+        query=q,
+        candidates=unique[:30],
+        sources=sources,
+        errors=errors,
+        from_cache=from_cache,
+        ebird_enabled=ebird_on,
     )
 
 

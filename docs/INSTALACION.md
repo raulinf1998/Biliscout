@@ -526,6 +526,12 @@ Notas:
 - Sin clave no se rompe nada: la búsqueda usa GBIF y Wikipedia, y la creación
   manual siempre funciona.
 - La clave no se muestra nunca en la interfaz: solo sus 4 últimos caracteres.
+- **No verás resultados separados de eBird si GBIF ya devolvió esa especie**: la
+  búsqueda elimina duplicados por nombre científico y conserva GBIF. La línea
+  «Consultadas: gbif, ebird · GBIF: 3 · eBird: 0» bajo el buscador confirma que
+  eBird sí se ha consultado. Para importar en formato Cornell (taxonomía y
+  nombres de eBird) busca una especie que GBIF no encuentre, o importa desde su
+  ficha usando el código de especie.
 - Consumo real: eBird permite 1 petición por segundo por clave. Biliscout
   cachea las respuestas en PostgreSQL (`external_cache`), así que una búsqueda
   repetida no vuelve a salir a Internet.

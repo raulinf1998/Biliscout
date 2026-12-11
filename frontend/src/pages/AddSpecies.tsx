@@ -35,7 +35,8 @@ export function AddSpecies() {
   const [results, setResults] = useState<ExternalCandidate[]>([]);
   const [searching, setSearching] = useState(false);
   const [searchErrors, setSearchErrors] = useState<{ source: string; message: string }[]>([]);
-  const [sources, setSources] = useState<string[]>([]);
+  const [ebirdEnabled, setEbirdEnabled] = useState<boolean | null>(null);
+  const [searchInfo, setSearchInfo] = useState<string | null>(null);
   const [selected, setSelected] = useState<ExternalCandidate | null>(null);
   const [preview, setPreview] = useState<any | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -61,10 +62,24 @@ export function AddSpecies() {
         candidates: ExternalCandidate[];
         errors: { source: string; message: string }[];
         sources: string[];
+        ebird_enabled: boolean;
       }>(`/api/external/search?q=${encodeURIComponent(query.trim())}`);
       setResults(res.candidates);
       setSearchErrors(res.errors);
-      setSources(res.sources);
+      setEbirdEnabled(res.ebird_enabled);
+      const nGbif = res.candidates.filter((c) => c.source === "gbif").length;
+      const nEbird = res.candidates.filter((c) => c.source === "ebird").length;
+      setSearchInfo(
+        `Consultadas: ${res.sources.join(", ") || "ninguna"} · GBIF: ${nGbif} resultado(s) · eBird: ${
+          res.ebird_enabled
+            ? `${nEbird} resultado(s)${
+                nEbird === 0 && nGbif > 0
+                  ? " (sin coincidencias propias; las repetidas ya salen vía GBIF)"
+                  : ""
+              }`
+            : "no activado (sin clave)"
+        }.`,
+      );
     } catch (err) {
       setError((err as ApiError).message);
       setResults([]);
@@ -149,9 +164,15 @@ export function AddSpecies() {
 
             <p className="muted" style={{ fontSize: 11.5, marginTop: 10 }}>
               Consulta la taxonomía de <strong>GBIF</strong>
-              {sources.includes("ebird") ? " y la taxonomía de eBird" : ""}. También puedes pegar un
-              identificador numérico de GBIF.
+              {ebirdEnabled ? " y la de eBird" : ""}. También puedes pegar un identificador numérico
+              de GBIF.
             </p>
+
+            {searchInfo && (
+              <div className="tiny" style={{ marginTop: 8, opacity: 0.85 }}>
+                {searchInfo}
+              </div>
+            )}
 
             {searchErrors.length > 0 && (
               <div style={{ marginTop: 14 }} className="stack gap-6">
