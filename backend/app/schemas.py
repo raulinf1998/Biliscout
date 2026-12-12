@@ -73,8 +73,16 @@ class ImageUpdate(BaseModel):
     license: str | None = None
     is_primary: bool | None = None
     kind: Literal["illustration", "personal", "additional"] | None = None
-    # En ilustraciones: macho / hembra / ambos. None = no aplica (fotos).
-    sex: Literal["macho", "hembra", "ambos"] | None = None
+    # En ilustraciones: macho / hembra / ambos o un texto propio («MACHO y
+    # HEMBRA»). None = no aplica (fotos).
+    sex: str | None = None
+
+    @field_validator("sex", mode="before")
+    @classmethod
+    def _clean_sex(cls, value):
+        """Mismo texto valido al subir y al editar: sin espacios de sobra."""
+        text = (value or "").strip()
+        return text[:60] or None
 
 
 # ---------------------------------------------------------------- localización

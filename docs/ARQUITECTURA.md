@@ -97,15 +97,19 @@ encargo pide evitar.
 
 Subida: **un solo lugar** (`ImageManager`), varias imágenes a la vez o desde la
 cámara, con marcador por archivo («ilustración» o «mi foto») y, en las
-ilustraciones, macho / hembra / ambos.
+ilustraciones, macho / hembra / los dos. La etiqueta del sexo es **texto
+libre** (`images.sex`, hasta 60 caracteres): si la ilustración trae los dos
+sexos, se escribe en qué orden están —«MACHO izquierda, HEMBRA derecha»— y ese
+texto es el que se ve bajo la imagen, en lugar de un «AMBOS» fijo. Se puede
+editar después con `PATCH /api/images/{id}`.
 
 - `POST /api/species/{id}/images/bulk` guarda el lote y devuelve el resultado de
   cada archivo: un archivo dañado no pierde los demás.
 - Progreso real con `XMLHttpRequest` (fetch no informa del avance).
 - Un PNG/WebP con transparencia se guarda **sin convertir**, para que se vea sin
   fondo; antes pasaba a JPEG y se rellenaba de negro.
-- Máximo **dos ilustraciones** por especie (macho y hembra). «Ambos» sustituye a
-  las demás. Las fotos son ilimitadas.
+- Máximo **dos ilustraciones** por especie (macho y hembra). Una etiqueta «ambos»
+  (o «ambas») sustituye a las demás. Las fotos son ilimitadas.
 - La ficha muestra una ilustración en grande, o las dos lado a lado etiquetadas.
 - **Con macho y hembra, tú eliges cuál se ve fuera**: el botón «Ver en árbol y
   Pokédex» (`POST /api/images/{id}/primary`) marca la ilustración principal.

@@ -90,3 +90,51 @@ def test_imagen_antigua_sin_mime_no_rompe_la_ficha(tmp_path, monkeypatch):
         r = client.get(f"/api/species/{sid}")
         assert r.status_code == 200, r.text
         assert r.json()["images"][0]["mime"] == "image/jpeg"
+
+
+def test_ensancha_el_texto_de_sexo_sin_perder_filas(tmp_path):
+    """`images.sex` pasó de 10 a 60 caracteres para el texto libre.
+
+    Se comprueba la decisión de ensanchar (PostgreSQL sí aplica el límite): si
+    la columna ya es ancha, no se toca nada.
+    """
+    from sqlalchemy import create_engine
+
+    from app import db_migrate
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'ancho.db'}")
+    with engine.begin() as conn:
+        conn.execute(text("CREATE TABLE images (id INTEGER PRIMARY KEY, sex VARCHAR(10))"))
+        conn.execute(text("INSERT INTO images (sex) VALUES ('hembra')"))
+
+    # SQLite no impone longitud: la migración no debe fallar ni tocar los datos.
+    db_migrate.apply_light_migrations(engine)
+    with engine.begin() as conn:
+        assert conn.execute(text("SELECT sex FROM images")).scalar() == "hembra"
+
+    # Y la lista de columnas a ensanchar incluye images.sex a 60.
+    assert ("sex", 60) in db_migrate.WIDENED_COLUMNS["images"]
+
+
+def test_ensancha_sexo_en_postgresql():
+    """En PostgreSQL sí hay que ampliar `images.sex` a VARCHAR(60).
+
+    Se simula el dialecto para comprobar el ALTER que se lanza (SQLite no
+    impone longitud y ahí no se toca nada).
+    """
+    from unittest.mock import MagicMock, patch
+
+    from app import db_migrate
+
+    engine = MagicMock()
+    engine.dialect.name = "postgresql"
+    inspector = MagicMock()
+    inspector.get_table_names.return_value = ["images"]
+    inspector.get_columns.return_value = [{"name": "sex", "type": MagicMock(length=10)}]
+
+    with patch.object(db_migrate, "inspect", return_value=inspector):
+        applied = db_migrate.apply_light_migrations(engine)
+
+    assert "images.sex (ampliado a 60)" in applied
+    sql = str(engine.begin.return_value.__enter__.return_value.execute.call_args[0][0])
+    assert "ALTER COLUMN sex TYPE VARCHAR(60)" in sql

@@ -90,7 +90,7 @@ export function SpeciesPage() {
   const gallery = galleryImages.map((i) => ({
     url: i.url ?? "",
     thumb: i.thumb_url,
-    label: i.sex ?? i.caption ?? null,
+    label: i.sex?.trim() || i.caption || null,
   }));
   const openGallery = (imageId: number) => {
     const idx = galleryImages.findIndex((g) => g.id === imageId);
@@ -339,7 +339,9 @@ export function SpeciesPage() {
                       style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", justifyContent: "center" }}
                     >
                       {img.sex && (
-                        <span style={{ letterSpacing: "0.08em", textTransform: "uppercase" }}>{img.sex}</span>
+                        // Texto libre: lo escribe el usuario, así que se respeta
+                        // tal cual (sin forzar mayúsculas ni «AMBOS»).
+                        <span style={{ letterSpacing: "0.04em", fontWeight: 600 }}>{img.sex}</span>
                       )}
                       {img.is_primary && <span className="badge" style={{ fontSize: 9.5 }}>en árbol y Pokédex</span>}
                       {illustrations.length > 1 && !img.is_primary && (
@@ -801,6 +803,7 @@ export function SpeciesPage() {
         index={lightboxIndex ?? 0}
         onIndex={setLightboxIndex}
         onClose={() => setLightboxIndex(null)}
+        open={lightboxIndex !== null}
       />
       <DiscoveryForm
         open={showDiscovery}

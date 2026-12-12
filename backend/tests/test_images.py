@@ -127,16 +127,34 @@ def test_lote_sube_lo_valido_y_avisa_de_lo_roto(client, db, tmp_path, monkeypatc
     assert fallos[0]["error"]
 
 
-def test_lote_valida_sexo(client, db, tmp_path, monkeypatch):
+def test_lote_admite_texto_libre_de_sexo(client, db, tmp_path, monkeypatch):
+    """El sexo es texto libre: el usuario escribe lo que quiera y se guarda.
+
+    Antes solo valían «macho», «hembra» o «ambos», y una ilustración con los dos
+    sexos mostraba un «AMBOS» fijo. Ahora se puede escribir, por ejemplo,
+    «MACHO izquierda, HEMBRA derecha».
+    """
     monkeypatch.setattr(svc.settings, "media_dir", str(tmp_path))
     sid = _species(db, "Testus sexo")
     db.commit()
     r = client.post(
         f"/api/species/{sid}/images/bulk",
         files=[("files", ("x.png", _png(), "image/png"))],
-        data={"kind": "illustration", "sex": "desconocido"},
+        data={"kind": "illustration", "sex": "  MACHO izquierda, HEMBRA derecha  "},
     )
-    assert r.status_code == 422
+    assert r.status_code == 200, r.text
+    guardadas = (
+        db.query(ImageAsset).filter(ImageAsset.species_id == sid).all()
+    )
+    assert guardadas[0].sex == "MACHO izquierda, HEMBRA derecha"
+
+    # Un texto desmedido no se acepta (no cabe en la ficha).
+    r2 = client.post(
+        f"/api/species/{sid}/images/bulk",
+        files=[("files", ("y.png", _png(), "image/png"))],
+        data={"kind": "illustration", "sex": "x" * 61},
+    )
+    assert r2.status_code == 422
 
 
 def test_la_ilustracion_elegida_es_la_del_arbol(db, tmp_path, monkeypatch):

@@ -17,6 +17,14 @@ router = APIRouter(prefix="/api", tags=["images"])
 log = logging.getLogger("biliscout.images_api")
 
 
+def _sex_or_422(value: str | None) -> str | None:
+    """Texto de sexo normalizado, o 422 si no cabe."""
+    try:
+        return svc.validated_sex(value)
+    except svc.SexTextTooLong as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 def _with_urls(asset: ImageAsset) -> ImageOut:
     out = ImageOut.model_validate(asset)
     out.url, out.thumb_url = svc.url_for(asset)
@@ -40,9 +48,8 @@ async def upload_image(
         raise HTTPException(404, "Especie no encontrada")
     if kind not in ("illustration", "personal", "additional"):
         raise HTTPException(422, "Tipo de imagen no válido")
-    if sex not in (None, "", "macho", "hembra", "ambos"):
-        raise HTTPException(422, "Sexo no válido: usa macho, hembra o ambos")
-    sex = sex or None
+    # El sexo admite texto libre («MACHO y HEMBRA», «macho izq., hembra dcha.»).
+    sex = _sex_or_422(sex)
 
     data = await file.read()
     if len(data) > settings.max_image_mb * 1024 * 1024:
@@ -77,8 +84,7 @@ async def upload_many(
         raise HTTPException(404, "Especie no encontrada")
     if kind not in ("illustration", "personal", "additional"):
         raise HTTPException(422, "Tipo de imagen no válido")
-    if sex not in (None, "", "macho", "hembra", "ambos"):
-        raise HTTPException(422, "Sexo no válido: usa macho, hembra o ambos")
+    sex = _sex_or_422(sex)
     if not files:
         raise HTTPException(422, "No se ha enviado ninguna imagen")
     if len(files) > 40:
@@ -140,6 +146,9 @@ def update_image(image_id: int, payload: ImageUpdate, db: Session = Depends(get_
     data = payload.model_dump(exclude_unset=True)
     if "sex" in data and asset.kind != "illustration":
         raise HTTPException(422, "El sexo solo se aplica a las ilustraciones")
+    if "sex" in data:
+        # Texto libre: se guarda tal cual (recortado), no se valida contra una lista.
+        data["sex"] = _sex_or_422(data["sex"])
     for key, value in data.items():
         if key == "is_primary":
             continue

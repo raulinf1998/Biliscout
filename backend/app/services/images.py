@@ -121,7 +121,7 @@ def store_image(
     asset = ImageAsset(
         species_id=species_id,
         kind=kind,
-        sex=sex if kind == "illustration" else None,
+        sex=clean_sex(sex) if kind == "illustration" else None,
         filename=main_name,
         thumb_filename=thumb_name,
         mime=mime,
@@ -169,8 +169,40 @@ def store_image(
 MAX_ILLUSTRATIONS = 2
 
 
+MAX_SEX_TEXT = 60
+
+
+def clean_sex(value: str | None) -> str | None:
+    """Normaliza el texto de sexo: ``None`` si está vacío, recortado a 60.
+
+    Vale tanto «macho»/«hembra»/«ambos» como un texto libre del usuario
+    («MACHO izquierda, HEMBRA derecha»): se guarda tal cual.
+    """
+    if value is None:
+        return None
+    text = " ".join(str(value).split())
+    return text[:MAX_SEX_TEXT] or None
+
+
+class SexTextTooLong(ValueError):
+    """El texto de sexo no cabe en la ficha."""
+
+
+def validated_sex(value: str | None) -> str | None:
+    """Como :func:`clean_sex`, pero avisa si el texto es demasiado largo."""
+    if value is not None and len(" ".join(str(value).split())) > MAX_SEX_TEXT:
+        raise SexTextTooLong(f"El texto del sexo no puede pasar de {MAX_SEX_TEXT} caracteres")
+    return clean_sex(value)
+
+
+def _is_pair(value: str | None) -> bool:
+    """¿Es una ilustración de los dos sexos (sustituye a las demás)?"""
+    low = (value or "").strip().lower()
+    return low in ("ambos", "ambas")
+
+
 def _enforce_illustration_rules(db: Session, asset: ImageAsset) -> None:
-    """Como máximo dos ilustraciones (macho y hembra) o una sola «ambos».
+    """Como máximo dos ilustraciones (macho y hembra) o una sola de ambos.
 
     Si se sube una tercera sin sexo, se borra la más antigua que no sea macho ni
     hembra: nunca se acumulan ilustraciones sin sentido.
@@ -185,7 +217,7 @@ def _enforce_illustration_rules(db: Session, asset: ImageAsset) -> None:
             .order_by(ImageAsset.id.asc())
         ).scalars()
     )
-    if asset.sex == "ambos":
+    if _is_pair(asset.sex):
         for other in same:
             if other.id != asset.id:
                 delete_image(db, other)
@@ -239,9 +271,16 @@ def url_for(asset: ImageAsset | None) -> tuple[str | None, str | None]:
 
 def illustrations(images: list[ImageAsset]) -> list[ImageAsset]:
     """Ilustraciones en orden de presentación: macho, hembra, luego el resto."""
-    order = {"macho": 0, "hembra": 1, "ambos": 2}
+    order = {"macho": 0, "hembra": 1}
     ill = [i for i in images if i.kind == "illustration"]
-    return sorted(ill, key=lambda i: (order.get(i.sex or "", 3), i.sort_order or 0, i.id))
+    return sorted(
+        ill,
+        key=lambda i: (
+            order.get((i.sex or "").strip().lower(), 2),
+            i.sort_order or 0,
+            i.id,
+        ),
+    )
 
 
 def main_image(images: list[ImageAsset]) -> ImageAsset | None:

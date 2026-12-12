@@ -256,8 +256,9 @@ class ImageAsset(Base, TimestampMixin):
     species_id: Mapped[int] = mapped_column(ForeignKey("species.id", ondelete="CASCADE"), index=True)
     # illustration | personal | additional
     kind: Mapped[str] = mapped_column(String(20), default="personal")
-    # Para ilustraciones: macho | hembra | ambos | None (no aplica)
-    sex: Mapped[str | None] = mapped_column(String(10))
+    # Para ilustraciones: macho | hembra | ambos, o el texto que escriba el
+    # usuario («macho a la izquierda, hembra a la derecha»). None = no aplica.
+    sex: Mapped[str | None] = mapped_column(String(60))
     filename: Mapped[str] = mapped_column(String(300))
     thumb_filename: Mapped[str | None] = mapped_column(String(300))
     mime: Mapped[str] = mapped_column(String(80), default="image/jpeg")

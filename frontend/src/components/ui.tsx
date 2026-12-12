@@ -139,11 +139,14 @@ export function LightboxGallery({
   index,
   onIndex,
   onClose,
+  open = true,
 }: {
   images: GalleryImage[];
   index: number;
   onIndex: (i: number) => void;
   onClose: () => void;
+  /** false = cerrado. Sin esto, el componente siempre pintaba el visor. */
+  open?: boolean;
 }) {
   const count = images.length;
   const current = images[Math.min(Math.max(index, 0), Math.max(count - 1, 0))];
@@ -153,18 +156,28 @@ export function LightboxGallery({
   };
 
   useEffect(() => {
-    if (!count) return;
+    if (!open || !count) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      }
       if (e.key === "ArrowRight") go(1);
       if (e.key === "ArrowLeft") go(-1);
     };
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    // Con el visor abierto, la página de detrás no debe moverse.
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = previous;
+    };
   });
 
   const touch = useRef<{ x: number; y: number } | null>(null);
-  if (!current) return null;
+  // Cerrado o vacío: NADA que pintar (antes se abría solo al entrar en la ficha).
+  if (!open || !current) return null;
 
   return createPortal(
     <div
@@ -204,7 +217,7 @@ export function LightboxGallery({
         <img src={current.url} alt={current.label || ""} />
         <figcaption className="lightbox-caption">
           {current.label ? `${current.label} · ` : ""}
-          {count > 1 ? `${index + 1} de ${count}` : ""}
+          {count > 1 ? `${Math.min(Math.max(index, 0), count - 1) + 1} de ${count}` : ""}
         </figcaption>
       </figure>
 

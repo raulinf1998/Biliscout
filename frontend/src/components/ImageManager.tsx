@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   UploadCloud, Trash2, Camera, Palette, Star, X, Check, AlertTriangle, Sparkles,
 } from "lucide-react";
@@ -16,7 +16,8 @@ import { Modal, Notice, Badge, Field, ProgressBar } from "./ui";
  */
 
 type Role = "illustration" | "personal";
-type Sex = "macho" | "hembra" | "ambos" | null;
+/** Texto libre: «macho», «hembra», «ambos» o lo que escriba el usuario. */
+type Sex = string | null;
 
 interface Draft {
   key: string;
@@ -26,6 +27,8 @@ interface Draft {
   sex: Sex;
   error?: string;
 }
+
+const SEX_SUGGESTIONS = ["macho", "hembra", "ambos"] as const;
 
 const MAX_MB = 25;
 
@@ -173,7 +176,13 @@ export function ImageManager({
   };
 
   const setKind = async (id: number, kind: "illustration" | "personal") => {
-    await api.patch(`/api/images/${id}`, { kind, is_primary: kind === "illustration" });
+    // Convertir una foto en ilustración NO debe quitarle el sitio a la
+    // ilustración que el usuario ya había elegido para el árbol.
+    const yaElegida = illustrations.some((i) => i.is_primary && i.id !== id);
+    await api.patch(`/api/images/${id}`, {
+      kind,
+      ...(kind === "illustration" && !yaElegida ? { is_primary: true } : {}),
+    });
     onChanged();
   };
 
@@ -358,20 +367,25 @@ export function ImageManager({
                     {d.role === "illustration" && (
                       <>
                         <span className="tiny" style={{ opacity: 0.6 }}>·</span>
-                        {(["macho", "hembra", "ambos"] as const).map((s) => (
+                        {SEX_SUGGESTIONS.map((s) => (
                           <button
                             key={s}
-                            className={`chip ${d.sex === s ? "active" : ""}`}
+                            className={`chip ${(d.sex ?? "").toLowerCase() === s ? "active" : ""}`}
                             onClick={() => update(d.key, { sex: d.sex === s ? null : s })}
                             title={
                               s === "ambos"
-                                ? "Una sola ilustración para los dos sexos"
+                                ? "Una sola imagen con los dos sexos"
                                 : `Ilustración del ${s}`
                             }
                           >
-                            {s}
+                            {s === "ambos" ? "los dos" : s}
                           </button>
                         ))}
+                        <SexLabelInput
+                          value={d.sex ?? ""}
+                          onChange={(v) => update(d.key, { sex: v })}
+                          placeholder="o escribe: MACHO y HEMBRA"
+                        />
                       </>
                     )}
                   </div>
@@ -417,12 +431,11 @@ export function ImageManager({
                 : "Aún no hay ilustración"}
           </span>
         </div>
-        {illustrations.length === 0 && (
-          <div className="tiny" style={{ opacity: 0.75 }}>
-            Sin ilustración, la ficha usa tus fotos. Puedes añadir dos (macho y hembra) o una sola
-            para ambos.
-          </div>
-        )}
+        <div className="tiny" style={{ opacity: 0.75 }}>
+          {illustrations.length === 0
+            ? "Sin ilustración, la ficha usa tus fotos. Puedes añadir dos (macho y hembra) o una sola con los dos."
+            : "Debajo de cada ilustración puedes escribir la etiqueta que quieras (por ejemplo «MACHO y HEMBRA» o «macho izquierda, hembra derecha»); también vale para cambiar el nombre de una que ya subiste."}
+        </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 10 }}>
           {illustrations.map((img) => (
             <div key={img.id} className="stack gap-6">
@@ -524,7 +537,11 @@ function ImageCard({
         />
         <div style={{ position: "absolute", top: 4, left: 4 }}>
           <Badge tone={img.kind === "illustration" ? "accent" : "outline"}>
-            {img.kind === "illustration" ? (img.sex ?? "ilus.") : "foto"}
+            {img.kind === "illustration"
+              ? (img.sex ?? "").trim().toLowerCase() === "ambos"
+                ? "los dos"
+                : (img.sex ?? "ilus.")
+              : "foto"}
           </Badge>
         </div>
         <div style={{ position: "absolute", bottom: 4, right: 4, display: "flex", gap: 4 }}>
@@ -560,19 +577,79 @@ function ImageCard({
         )}
       </div>
       {sexOptions && (
-        <div className="row gap-4" style={{ flexWrap: "wrap" }}>
-          {(["macho", "hembra", "ambos"] as const).map((s) => (
-            <button
-              key={s}
-              className={`chip ${img.sex === s ? "active" : ""}`}
-              style={{ fontSize: 10, padding: "3px 8px" }}
-              onClick={() => onSex?.(img.sex === s ? null : s)}
-            >
-              {s}
-            </button>
-          ))}
+        <div className="stack gap-4">
+          <div className="row gap-4" style={{ flexWrap: "wrap" }}>
+            {SEX_SUGGESTIONS.map((s) => (
+              <button
+                key={s}
+                className={`chip ${(img.sex ?? "").toLowerCase() === s ? "active" : ""}`}
+                style={{ fontSize: 10, padding: "3px 8px" }}
+                onClick={() => onSex?.(img.sex === s ? null : s)}
+              >
+                {s === "ambos" ? "los dos" : s}
+              </button>
+            ))}
+          </div>
+          <SexLabelInput
+            value={img.sex ?? ""}
+            onChange={(v) => onSex?.(v || null)}
+            placeholder="o escribe: MACHO y HEMBRA"
+            small
+          />
         </div>
       )}
     </div>
+  );
+}
+
+
+/**
+ * Etiqueta libre de una ilustración.
+ *
+ * Antes solo se podía elegir «macho», «hembra» o un «AMBOS» fijo. Si la imagen
+ * trae los dos sexos, el usuario necesita escribir en qué orden están
+ * («MACHO izquierda, HEMBRA derecha»). Se guarda al salir del campo o con Enter
+ * para no lanzar una petición por cada tecla.
+ */
+function SexLabelInput({
+  value,
+  onChange,
+  placeholder,
+  small,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  small?: boolean;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const commit = () => {
+    const clean = draft.trim().slice(0, 60);
+    if (clean !== (value ?? "")) onChange(clean);
+  };
+  return (
+    <input
+      className="input"
+      value={draft}
+      maxLength={60}
+      placeholder={placeholder}
+      aria-label="Nombre o descripción de la ilustración"
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          commit();
+          (e.target as HTMLInputElement).blur();
+        }
+      }}
+      style={{
+        fontSize: small ? 10.5 : 11.5,
+        padding: small ? "4px 7px" : "6px 9px",
+        minWidth: small ? 120 : 160,
+        flex: 1,
+      }}
+    />
   );
 }

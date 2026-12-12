@@ -500,7 +500,10 @@ cd /opt/biliscout && git pull && docker compose up -d --build
 ```
 
 Las columnas nuevas se añaden solas al arrancar (`app/db_migrate.py`): añade
-columnas opcionales a tablas existentes, nunca renombra ni borra. Si una
+columnas opcionales a tablas existentes, nunca renombra ni borra. Además
+**ensancha** `images.sex` de 10 a 60 caracteres, para que quepa el texto libre
+de las ilustraciones («MACHO izquierda, HEMBRA derecha»); es solo un cambio de
+tipo, no toca ninguna fila. Si una
 actualización fallara antes de arrancar, la copia de `docker compose logs
 backend` indica qué tabla; **no** hace falta `down -v` (eso borraría la base).
 
