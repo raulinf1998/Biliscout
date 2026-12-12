@@ -124,6 +124,31 @@ Ejecutar: `cd frontend && npm test`.
 
 ---
 
+## 5 ter. El árbol de la colección (pantalla de inicio)
+
+`GET /api/collection/landscape` devuelve las especies descubiertas separadas en
+`birds` (grupo *aves*) y `ground` (resto), con su imagen principal si la tienen.
+
+El dibujo (`src/components/CollectionTree.tsx`) es **SVG hecho a mano**: tronco,
+ramas y copa con curvas de Bézier. No se generan imágenes ni se usan fotos de
+terceros; los medallones son tus ilustraciones o fotos, y si una especie no
+tiene imagen se muestran sus iniciales.
+
+Reglas de colocación:
+
+- Copa (11 huecos) → ramas (8 huecos sobre la curva de cada rama) → suelo
+  (3 hileras × 8).
+- Antes de colocar se comprueba la distancia al resto: si un hueco está ocupado
+  o se sale del lienzo, se salta. **Nunca se solapan los medallones**, aunque
+  eso deje algún hueco libre. Capacidad ~38 animales; el resto se cuenta en el
+  pie («y N más que no caben»).
+- El aro de cada medallón indica la rareza; el aro doble, que es ilustración.
+
+Lo vigila `src/__tests__/collection-tree.test.ts` (replica la geometría y
+comprueba solapamientos para 0–24 aves y 0–24 animales de suelo).
+
+---
+
 ## 6. Rendimiento
 
 - Índices en `scientific_name`, `name_es`, `discovered`, `rarity_category`, fechas.
@@ -155,5 +180,5 @@ Ejecutar: `cd frontend && npm test`.
 | Polígonos de distribución | GBIF no los da para todas las especies; eBird los tiene tras registro. Se dibujarán cuando haya fuente fiable. |
 | Migraciones Alembic | Solo si el esquema empieza a cambiar con datos reales. |
 | Edición de descubrimientos desde la UI | La API ya lo soporta (`PATCH /api/discoveries/{id}`); falta el formulario. |
-| Pruebas de UI automatizadas | 83 pruebas de backend + 6 de navegación (`npm test`) + `tsc` y build. No hay pruebas de render en navegador real. |
+| Pruebas de UI automatizadas | 89 pruebas de backend + 11 de frontend (`npm test`) + `tsc` y build. No hay pruebas de render en navegador real. |
 | Notificaciones de especies nuevas | Sin valor real sin fuente de avistamientos locales. |

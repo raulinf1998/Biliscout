@@ -290,3 +290,40 @@ def test_nombres_vulgares_caidos_se_avisan(db, monkeypatch):
     assert "nombres vulgares" in joined
     assert "name_es" in preview["missing"]
     assert not preview["fields"].get("name_es")
+
+
+# --------------------------------------------------------------------------
+# /api/collection/landscape: datos para el árbol del inicio
+# --------------------------------------------------------------------------
+def test_landscape_separa_aves_del_resto(client):
+    """Las aves van al árbol y el resto al suelo; sin imagen no se inventa nada."""
+    r = client.post(
+        "/api/species",
+        json={
+            "scientific_name": "Erithacus testus",
+            "name_es": "Petirrojo de prueba",
+            "class_name": "Aves",
+        },
+    )
+    assert r.status_code in (201, 409), r.text
+    sid = r.json()["id"] if r.status_code == 201 else None
+    if sid is None:
+        items = client.get("/api/species?q=Erithacus testus").json()["items"]
+        sid = items[0]["id"]
+
+    r = client.post(
+        f"/api/species/{sid}/discoveries",
+        json={"discovered_on": "2026-05-01", "locality": "Oviedo"},
+    )
+    assert r.status_code in (200, 201), r.text
+
+    body = client.get("/api/collection/landscape").json()
+    assert set(body) == {"birds", "ground", "total"}
+    assert body["total"] == len(body["birds"]) + len(body["ground"])
+    as_bird = [i for i in body["birds"] if i["id"] == sid]
+    assert as_bird, "una especie de aves debería ir al árbol"
+    item = as_bird[0]
+    assert item["group_slug"] == "aves"
+    # Sin imagen subida: la app dibuja iniciales, no una foto falsa.
+    assert item["image_url"] is None
+    assert item["name_es"] == "Petirrojo de prueba"

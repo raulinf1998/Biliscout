@@ -8,6 +8,7 @@ import { api, ApiError } from "../lib/api";
 import type { DashboardT } from "../lib/types";
 import { RarityBadge, Spinner, ProgressBar, Notice, Empty } from "../components/ui";
 import { DiscoveryMap } from "../components/DiscoveryMap";
+import { CollectionTree } from "../components/CollectionTree";
 
 export function Dashboard() {
   const [data, setData] = useState<DashboardT | null>(null);
@@ -108,6 +109,24 @@ export function Dashboard() {
           </Notice>
         </div>
       )}
+
+      {/* -------- árbol de la colección -------- */}
+      <section className="card" style={{ marginBottom: 22, overflow: "hidden" }}>
+        <div className="row-between" style={{ padding: "18px 20px 4px", flexWrap: "wrap", gap: 10 }}>
+          <div>
+            <div className="panel-title">El árbol de tu colección</div>
+            <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
+              Cada ave se posa en una rama; los demás animales, al pie del árbol.
+            </div>
+          </div>
+          <Link to="/pokedex" className="btn btn-sm btn-outline">
+            Ver todas <ArrowUpRight size={13} />
+          </Link>
+        </div>
+        <div style={{ padding: "4px 14px 16px" }}>
+          <CollectionTree />
+        </div>
+      </section>
 
       {/* -------- stats -------- */}
       <section className="grid-3" style={{ marginBottom: 22, gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))" }}>

@@ -9,6 +9,7 @@ from ..db import get_db
 from ..models import (
     Achievement,
     AnimalGroup,
+    ImageAsset,
     Discovery,
     Location,
     Species,
@@ -36,6 +37,55 @@ def _rarity_breakdown(db: Session) -> dict[str, int]:
     for cat, count in rows:
         out[cat or "sin calcular"] = count
     return out
+
+
+@router.get("/collection/landscape")
+def collection_landscape(limit: int = 120, db: Session = Depends(get_db)):
+    """Las especies descubiertas, listas para dibujarlas como árbol + suelo.
+
+    Se separan por grupo: las **aves se posan en el árbol** y el resto de
+    grupos se reparte por el suelo. Solo datos reales: si una especie no tiene
+    imagen, se dibuja su silueta con su nombre; nunca se inventa una foto.
+    """
+    rows = db.execute(
+        select(Species, AnimalGroup)
+        .join(AnimalGroup, Species.group_id == AnimalGroup.id, isouter=True)
+        .where(Species.discovered.is_(True))
+        .order_by(Species.first_discovery_date.asc().nulls_last(), Species.id.asc())
+        .limit(max(1, min(limit, 300)))
+    ).all()
+
+    ids = [sp.id for sp, _ in rows]
+    images: dict[int, list] = {}
+    if ids:
+        for img in db.execute(
+            select(ImageAsset).where(ImageAsset.species_id.in_(ids))
+        ).scalars():
+            images.setdefault(img.species_id, []).append(img)
+
+    birds, ground = [], []
+    for sp, group in rows:
+        chosen = images_service.main_image(images.get(sp.id, []))
+        url, thumb = images_service.url_for(chosen)
+        item = {
+            "id": sp.id,
+            "name_es": sp.name_es,
+            "scientific_name": sp.scientific_name,
+            "group_slug": group.slug if group else None,
+            "group_name": group.name_es if group else None,
+            "rarity": sp.rarity_category,
+            "image_url": url,
+            "thumb_url": thumb,
+            "is_illustration": bool(chosen and chosen.kind == "illustration"),
+            "first_date": sp.first_discovery_date,
+        }
+        (birds if (group and group.slug == "aves") else ground).append(item)
+
+    return {
+        "birds": birds,
+        "ground": ground,
+        "total": len(birds) + len(ground),
+    }
 
 
 @router.get("/dashboard", response_model=DashboardOut)
