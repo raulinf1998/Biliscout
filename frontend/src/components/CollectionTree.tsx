@@ -34,10 +34,10 @@ interface Landscape {
 }
 
 const W = 1000;
-const H = 560;
+const H = 620;
 // Reparto de las aves entre copa y ramas bajas.
-const CANOPY = { cx: 500, cy: 196, rx: 232, ry: 132 };
-const BRANCH_Y = 258;
+const CANOPY = { cx: 500, cy: 214, rx: 252, ry: 146 };
+const BRANCH_Y = 286;
 
 const RARITY_RING: Record<string, string> = {
   "común": "#7d9a6a",
@@ -48,8 +48,8 @@ const RARITY_RING: Record<string, string> = {
 };
 
 // Curvas de las dos ramas laterales (las mismas del dibujo).
-const LEFT_BRANCH: Bezier = [494, 380, 430, 356, 372, BRANCH_Y + 34, 306, BRANCH_Y + 18];
-const RIGHT_BRANCH: Bezier = [494, 342, 570, 318, 636, BRANCH_Y + 30, 700, BRANCH_Y + 14];
+const LEFT_BRANCH: Bezier = [494, 410, 424, 384, 356, BRANCH_Y + 38, 276, BRANCH_Y + 20];
+const RIGHT_BRANCH: Bezier = [494, 368, 576, 342, 648, BRANCH_Y + 34, 726, BRANCH_Y + 16];
 type Bezier = [number, number, number, number, number, number, number, number];
 
 /** Punto de un tramo de Bézier cúbico. */
@@ -61,34 +61,41 @@ function bezierAt([x0, y0, x1, y1, x2, y2, x3, y3]: Bezier, t: number) {
   };
 }
 
+/** Convierte una curva de Bézier en el `d` de un trazo SVG. */
+function branchPath([x0, y0, x1, y1, x2, y2, x3, y3]: Bezier) {
+  return `M ${x0} ${y0} C ${x1} ${y1}, ${x2} ${y2}, ${x3} ${y3}`;
+}
+
 /** Aves apoyadas sobre una rama, del tronco hacia la punta. */
-function onBranch(curve: Bezier, count: number) {
+function onBranch(curve: Bezier, count: number, radius: number) {
   if (count <= 0) return [];
   const out = [];
   for (let i = 0; i < count; i++) {
     const t = count === 1 ? 0.72 : 0.42 + (0.5 * i) / (count - 1);
     const { x, y } = bezierAt(curve, t);
-    out.push({ x, y: y - 24 }); // el medallón se posa justo encima del trazo
+    out.push({ x, y: y - radius * 0.92 }); // la imagen se posa sobre el trazo
   }
   return out;
 }
 
-/** Posiciones repartidas en elipse, con un pequeño desorden natural fijo. */
-function ellipseSlots(count: number, cx: number, cy: number, rx: number, ry: number) {
-  if (count === 0) return [];
-  if (count === 1) return [{ x: cx, y: cy }];
-  const slots = [];
-  for (let i = 0; i < count; i++) {
-    // Espiral de puntos de Fermat: reparto uniforme y orgánico a la vez.
-    const t = (i + 0.5) / count;
-    const angle = i * 2.399963;
-    const r = Math.sqrt(t);
-    slots.push({
-      x: cx + Math.cos(angle) * rx * r,
-      y: cy + Math.sin(angle) * ry * r * 0.95,
-    });
-  }
-  return slots;
+// Radios de las imágenes: grandes, para que se vean de verdad.
+const CANOPY_R = 46;
+const BRANCH_R = 42;
+const GROUND_R = 36;
+
+/** Nueve huecos amplios en la copa (más grandes y menos apretados). */
+function canopySlotsBig() {
+  return [
+    { x: 500, y: 150 },
+    { x: 372, y: 178 },
+    { x: 628, y: 178 },
+    { x: 448, y: 262 },
+    { x: 552, y: 262 },
+    { x: 320, y: 268 },
+    { x: 680, y: 268 },
+    { x: 500, y: 96 },
+    { x: 500, y: 330 },
+  ];
 }
 
 function initials(item: LandscapeItem) {
@@ -100,10 +107,9 @@ function initials(item: LandscapeItem) {
 /**
  * Una especie en el árbol: solo su imagen, recortada y limpia.
  *
- * - Sin aro, sin borde y sin fondo: si la ilustración es PNG transparente se ve
- *   tal cual, «posada» sobre la rama.
- * - Se recorta a un círculo que llena el hueco: antes la imagen se veía cortada
- *   porque el medallón era pequeño y llevaba un aro grueso encima.
+ * - Sin aro, sin borde, sin fondo y SIN recorte circular: la ilustración se ve
+ *   entera (y su transparencia se respeta), «posada» sobre la rama.
+ * - El hueco es grande para que la imagen sea protagonista.
  * - Si no hay imagen, se cae a las iniciales (nunca una imagen inventada).
  */
 function Silhouette({ item, size }: { item: LandscapeItem; size: number }) {
@@ -133,18 +139,9 @@ function Silhouette({ item, size }: { item: LandscapeItem; size: number }) {
   return (
     <g>
       <title>{`${item.name_es || item.scientific_name}${item.rarity ? ` · ${item.rarity}` : ""}`}</title>
-      {/* Sombra suave bajo la imagen: da profundidad sin dibujar un aro. */}
-      <ellipse cy={size / 2 - 2} rx={size * 0.32} ry={3} fill="var(--ink-4)" opacity={0.12} />
-      {item.rarity && (
-        <circle
-          cx={size * 0.34}
-          cy={size * 0.34}
-          r={3.2}
-          fill={RARITY_RING[item.rarity] ?? "var(--ink-4)"}
-          stroke="var(--card)"
-          strokeWidth={1.2}
-        />
-      )}
+      {/* SIN recorte circular y sin aro: la imagen se ve entera, con su
+          transparencia. La sombra es un óvalo suave bajo ella, no un marco. */}
+      <ellipse cy={size * 0.44} rx={size * 0.3} ry={size * 0.05} fill="var(--ink-4)" opacity={0.12} />
       <image
         href={src as string}
         x={-size / 2}
@@ -152,9 +149,18 @@ function Silhouette({ item, size }: { item: LandscapeItem; size: number }) {
         width={size}
         height={size}
         preserveAspectRatio="xMidYMid meet"
-        clipPath="circle(48%)"
         onError={() => setFailed(true)}
       />
+      {item.rarity && (
+        <circle
+          cx={size * 0.4}
+          cy={size * 0.4}
+          r={3.4}
+          fill={RARITY_RING[item.rarity] ?? "var(--ink-4)"}
+          stroke="var(--card)"
+          strokeWidth={1.3}
+        />
+      )}
     </g>
   );
 }
@@ -177,12 +183,15 @@ export function CollectionTree({ compact = false }: { compact?: boolean }) {
     // de otro, se salta (mejor dejar un hueco que montar un medallón encima).
     const placed: { x: number; y: number; r: number; item: (typeof all)[number] }[] = [];
     const free = (x: number, y: number, r: number) =>
-      placed.every((p) => Math.hypot(p.x - x, p.y - y) >= (p.r + r) * 0.95);
+      placed.every((p) => Math.hypot(p.x - x, p.y - y) >= p.r + r + 1);
 
     const tryPlace = (cands: { x: number; y: number }[], r: number, item: (typeof all)[number]) => {
       for (const c of cands) {
-        const inside = c.x - r > 6 && c.x + r < W - 6 && c.y - r > 6 && c.y + r < H - 8;
-        if (inside && free(c.x, c.y, r)) {
+        // Se compara con el radio VISIBLE (la imagen ocupa un poco menos que el
+        // hueco), así caben más y no se pisan.
+        const rr = r * 0.88;
+        const inside = c.x - rr > 6 && c.x + rr < W - 6 && c.y - rr > 6 && c.y + rr < H - 8;
+        if (inside && free(c.x, c.y, rr)) {
           placed.push({ ...c, r, item });
           return true;
         }
@@ -191,35 +200,32 @@ export function CollectionTree({ compact = false }: { compact?: boolean }) {
     };
 
     // Aves: copa primero (huecos grandes), luego las ramas.
-    const canopySlots = ellipseSlots(11, CANOPY.cx, CANOPY.cy, CANOPY.rx, CANOPY.ry);
-    const branches = [...onBranch(LEFT_BRANCH, 4), ...onBranch(RIGHT_BRANCH, 4)];
+    const canopy = canopySlotsBig();
+    const branches = [...onBranch(LEFT_BRANCH, 4, 46), ...onBranch(RIGHT_BRANCH, 4, 46)];
     let birdsPlaced = 0;
     for (const item of data.birds) {
-      if (birdsPlaced < 11) {
-        const r = 24;
-        const idx = birdsPlaced;
-        if (tryPlace([canopySlots[idx]], r, item)) {
-          birdsPlaced++;
-          continue;
-        }
-      }
-      if (tryPlace(branches, 20, item)) {
+      if (birdsPlaced < canopy.length && tryPlace([canopy[birdsPlaced]], CANOPY_R, item)) {
         birdsPlaced++;
         continue;
       }
-      if (tryPlace(canopySlots, 20, item)) {
+      if (tryPlace(branches, BRANCH_R, item)) {
         birdsPlaced++;
+        continue;
       }
+      if (tryPlace(canopy, CANOPY_R, item)) birdsPlaced++;
     }
 
     // Suelo: rejilla de hasta tres hileras, de izquierda a derecha.
     const grid: { x: number; y: number }[] = [];
+    // 7 + 6 + 6: las hileras impares van desplazadas para que quepan más.
+    // Empiezan justo bajo el tronco (496) para no dejar un hueco muerto.
     for (let row = 0; row < 3; row++) {
-      for (let col = 0; col < 8; col++) {
-        grid.push({ x: 118 + ((col + 0.5) / 8) * 764, y: 452 + row * 40 });
+      const cols = row === 0 ? 7 : 6;
+      for (let col = 0; col < cols; col++) {
+        grid.push({ x: 130 + ((col + 0.5) / cols) * 740, y: 496 + row * 42 });
       }
     }
-    for (const item of data.ground) tryPlace(grid, 18, item);
+    for (const item of data.ground) tryPlace(grid, GROUND_R, item);
 
     const birds = placed.filter((p) => data.birds.includes(p.item));
     const ground = placed.filter((p) => !data.birds.includes(p.item));
@@ -253,7 +259,7 @@ export function CollectionTree({ compact = false }: { compact?: boolean }) {
         viewBox={`0 0 ${W} ${H}`}
         role="img"
         aria-label={`Árbol con ${data.birds.length} aves y ${data.ground.length} animales en el suelo`}
-        style={{ width: "100%", height: compact ? 380 : "auto", display: "block" }}
+        style={{ width: "100%", height: "auto", display: "block", maxHeight: compact ? 420 : "none" }}
       >
         <defs>
           <linearGradient id="trunk" x1="0" y1="0" x2="0" y2="1">
@@ -268,53 +274,54 @@ export function CollectionTree({ compact = false }: { compact?: boolean }) {
 
         {/* suelo */}
         <path
-          d={`M 40 470 Q 500 430 960 470`}
+          d={`M 40 532 Q 500 494 960 532`}
           fill="none"
           stroke="var(--line-strong)"
           strokeWidth={3}
           strokeLinecap="round"
         />
-        <ellipse cx="500" cy="474" rx="470" ry="46" fill="url(#canopyGlow)" opacity="0.5" />
+        <ellipse cx="500" cy="536" rx="470" ry="46" fill="url(#canopyGlow)" opacity="0.5" />
 
         {/* tronco y ramas: trazo orgánico, sin copiar ninguna ilustración */}
         <path
-          d={`M 493 470 C 489 400, 486 320, 492 ${BRANCH_Y + 6}`}
+          d={`M 493 528 C 489 452, 486 360, 492 ${BRANCH_Y + 6}`}
           fill="none"
           stroke="url(#trunk)"
-          strokeWidth={34}
+          strokeWidth={38}
           strokeLinecap="round"
           opacity={0.35}
         />
         <path
-          d={`M 496 468 C 491 400, 487 320, 492 ${BRANCH_Y + 6}`}
+          d={`M 496 526 C 491 452, 487 360, 492 ${BRANCH_Y + 6}`}
           fill="none"
           stroke="url(#trunk)"
-          strokeWidth={20}
+          strokeWidth={22}
+          strokeLinecap="round"
+        />
+        {/* las dos ramas laterales usan las MISMAS curvas que colocan las aves */}
+        <path
+          d={branchPath(LEFT_BRANCH)}
+          fill="none"
+          stroke="url(#trunk)"
+          strokeWidth={15}
           strokeLinecap="round"
         />
         <path
-          d={`M 494 380 C 430 356, 372 ${BRANCH_Y + 34}, 306 ${BRANCH_Y + 18}`}
+          d={branchPath(RIGHT_BRANCH)}
           fill="none"
           stroke="url(#trunk)"
           strokeWidth={14}
           strokeLinecap="round"
         />
         <path
-          d={`M 494 342 C 570 318, 636 ${BRANCH_Y + 30}, 700 ${BRANCH_Y + 14}`}
-          fill="none"
-          stroke="url(#trunk)"
-          strokeWidth={13}
-          strokeLinecap="round"
-        />
-        <path
-          d={`M 493 300 C 470 268, 448 ${BRANCH_Y - 8}, 424 ${BRANCH_Y - 26}`}
+          d={`M 493 ${BRANCH_Y + 40} C 470 ${BRANCH_Y + 6}, 448 ${BRANCH_Y - 12}, 424 ${BRANCH_Y - 30}`}
           fill="none"
           stroke="url(#trunk)"
           strokeWidth={9}
           strokeLinecap="round"
         />
         <path
-          d={`M 493 300 C 520 266, 546 ${BRANCH_Y - 10}, 574 ${BRANCH_Y - 28}`}
+          d={`M 493 ${BRANCH_Y + 40} C 520 ${BRANCH_Y + 4}, 546 ${BRANCH_Y - 14}, 574 ${BRANCH_Y - 32}`}
           fill="none"
           stroke="url(#trunk)"
           strokeWidth={9}
@@ -329,16 +336,7 @@ export function CollectionTree({ compact = false }: { compact?: boolean }) {
           ry={CANOPY.ry + 18}
           fill="url(#canopyGlow)"
         />
-        <ellipse
-          cx={CANOPY.cx}
-          cy={CANOPY.cy}
-          rx={CANOPY.rx + 8}
-          ry={CANOPY.ry + 8}
-          fill="none"
-          stroke="var(--line)"
-          strokeDasharray="2 10"
-          opacity={0.7}
-        />
+
 
         {/* aves posadas */}
         {spots.birds.map((p) => (

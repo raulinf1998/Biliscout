@@ -1,6 +1,6 @@
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { X, AlertTriangle, Info, Loader2 } from "lucide-react";
+import { X, AlertTriangle, Info, Loader2, ChevronLeft, ChevronRight } from "lucide-react";
 import clsx from "clsx";
 import type { Rarity } from "../lib/types";
 
@@ -100,20 +100,140 @@ export function Modal({
   );
 }
 
-export function Lightbox({ src, alt, onClose }: { src: string | null; alt?: string; onClose: () => void }) {
+/**
+ * Visor a pantalla completa con navegación.
+ *
+ * Antes solo mostraba una imagen: si una especie tenía varias fotos no había
+ * forma de pasar de una a otra. Ahora:
+ *  - flechas ← → del teclado y botones laterales,
+ *  - gesto de deslizar en el móvil,
+ *  - «1 de 3» abajo, y la tira de miniaturas.
+ */
+export function Lightbox({
+  src,
+  alt,
+  onClose,
+}: {
+  src: string | null;
+  alt?: string;
+  onClose: () => void;
+}) {
+  return (
+    <LightboxGallery
+      images={src ? [{ url: src, label: alt }] : []}
+      index={0}
+      onIndex={() => {}}
+      onClose={onClose}
+    />
+  );
+}
+
+export interface GalleryImage {
+  url: string;
+  label?: string | null;
+  thumb?: string | null;
+}
+
+export function LightboxGallery({
+  images,
+  index,
+  onIndex,
+  onClose,
+}: {
+  images: GalleryImage[];
+  index: number;
+  onIndex: (i: number) => void;
+  onClose: () => void;
+}) {
+  const count = images.length;
+  const current = images[Math.min(Math.max(index, 0), Math.max(count - 1, 0))];
+  const go = (delta: number) => {
+    if (count < 2) return;
+    onIndex((index + delta + count) % count);
+  };
+
   useEffect(() => {
-    if (!src) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    if (!count) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      if (e.key === "ArrowRight") go(1);
+      if (e.key === "ArrowLeft") go(-1);
+    };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [src, onClose]);
-  if (!src) return null;
+  });
+
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  if (!current) return null;
+
   return createPortal(
-    <div className="lightbox" onClick={onClose}>
+    <div
+      className="lightbox"
+      onClick={onClose}
+      onTouchStart={(e) => {
+        const t = e.touches[0];
+        touch.current = { x: t.clientX, y: t.clientY };
+      }}
+      onTouchEnd={(e) => {
+        if (!touch.current) return;
+        const t = e.changedTouches[0];
+        const dx = t.clientX - touch.current.x;
+        const dy = t.clientY - touch.current.y;
+        if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)) go(dx < 0 ? 1 : -1);
+        touch.current = null;
+      }}
+    >
       <button className="btn btn-icon lightbox-close" onClick={onClose} aria-label="Cerrar">
         <X size={20} />
       </button>
-      <img src={src} alt={alt || ""} onClick={(e) => e.stopPropagation()} />
+
+      {count > 1 && (
+        <button
+          className="btn btn-icon lightbox-nav lightbox-prev"
+          onClick={(e) => {
+            e.stopPropagation();
+            go(-1);
+          }}
+          aria-label="Imagen anterior"
+        >
+          <ChevronLeft size={24} />
+        </button>
+      )}
+
+      <figure onClick={(e) => e.stopPropagation()} style={{ margin: 0, display: "grid", placeItems: "center", gap: 10 }}>
+        <img src={current.url} alt={current.label || ""} />
+        <figcaption className="lightbox-caption">
+          {current.label ? `${current.label} · ` : ""}
+          {count > 1 ? `${index + 1} de ${count}` : ""}
+        </figcaption>
+      </figure>
+
+      {count > 1 && (
+        <>
+          <button
+            className="btn btn-icon lightbox-nav lightbox-next"
+            onClick={(e) => {
+              e.stopPropagation();
+              go(1);
+            }}
+            aria-label="Imagen siguiente"
+          >
+            <ChevronRight size={24} />
+          </button>
+          <div className="lightbox-thumbs" onClick={(e) => e.stopPropagation()}>
+            {images.map((im, i) => (
+              <button
+                key={`${im.url}-${i}`}
+                className={clsx("lightbox-thumb", i === index && "active")}
+                onClick={() => onIndex(i)}
+                aria-label={`Ver imagen ${i + 1}`}
+              >
+                <img src={im.thumb || im.url} alt="" />
+              </button>
+            ))}
+          </div>
+        </>
+      )}
     </div>,
     document.body,
   );

@@ -3,13 +3,13 @@ import { useParams, Link, useNavigate } from "react-router-dom";
 import {
   ArrowLeft, MapPin, Calendar, Ruler, Weight, Utensils, Home as HomeIcon, Heart,
   Repeat, Bird, Info, ExternalLink, Plus, Trash2, ImagePlus, Star, Pencil,
-  Sparkles, RefreshCw, Dna, Leaf, Check,
+  Sparkles, RefreshCw, Dna, Leaf, Check, ChevronLeft, ChevronRight,
 } from "lucide-react";
 import clsx from "clsx";
 import { api, ApiError } from "../lib/api";
 import type { SpeciesDetail as SpeciesDetailT } from "../lib/types";
 import {
-  RarityBadge, Modal, Lightbox, Notice, Spinner, Field, LoadingButton,
+  RarityBadge, Modal, LightboxGallery, Notice, Spinner, Field, LoadingButton,
   CONSERVATION_LABELS, RARITY_LIST, ProgressBar,
 } from "../components/ui";
 import { MapContainer, TileLayer, GeoJSON } from "react-leaflet";
@@ -44,7 +44,10 @@ export function SpeciesPage() {
   const navigate = useNavigate();
   const [species, setSpecies] = useState<SpeciesDetailT | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [lightbox, setLightbox] = useState<string | null>(null);
+  // Índice dentro de la galería para el visor (permite pasar de una foto a otra).
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  // Foto visible en la pestaña «Fotos» (distinta de la principal).
+  const [photoIndex, setPhotoIndex] = useState(0);
   const [tab, setTab] = useState<"ilustracion" | "fotos">("ilustracion");
   const [showDiscovery, setShowDiscovery] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
@@ -80,7 +83,19 @@ export function SpeciesPage() {
   // Las fotos pueden tener un índice activo (galería de la pestaña «Fotos»).
   const illustrations = species.images.filter((i) => i.kind === "illustration");
   const photos = species.images.filter((i) => i.kind !== "illustration");
-  const mainPhoto = photos.find((p) => p.is_primary) ?? photos[0];
+  const galleryImages = [
+    ...species.images.filter((i) => i.kind === "illustration"),
+    ...photos,
+  ];
+  const gallery = galleryImages.map((i) => ({
+    url: i.url ?? "",
+    thumb: i.thumb_url,
+    label: i.sex ?? i.caption ?? null,
+  }));
+  const openGallery = (imageId: number) => {
+    const idx = galleryImages.findIndex((g) => g.id === imageId);
+    setLightboxIndex(idx >= 0 ? idx : 0);
+  };
 
   const cons = species.conservation_status ? CONSERVATION_LABELS[species.conservation_status] : null;
 
@@ -310,7 +325,7 @@ export function SpeciesPage() {
                     <img
                       src={img.url || ""}
                       alt={`${species.name_es || species.scientific_name}${img.sex ? ` (${img.sex})` : ""}`}
-                      onClick={() => setLightbox(img.url ?? null)}
+                      onClick={() => openGallery(img.id)}
                       style={{
                         maxWidth: "100%",
                         maxHeight: illustrations.length > 1 ? 300 : 370,
@@ -319,24 +334,90 @@ export function SpeciesPage() {
                         cursor: "zoom-in",
                       }}
                     />
-                    {img.sex && (
-                      <figcaption className="tiny" style={{ letterSpacing: "0.08em", textTransform: "uppercase" }}>
-                        {img.sex}
-                      </figcaption>
-                    )}
+                    <figcaption
+                      className="tiny"
+                      style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", justifyContent: "center" }}
+                    >
+                      {img.sex && (
+                        <span style={{ letterSpacing: "0.08em", textTransform: "uppercase" }}>{img.sex}</span>
+                      )}
+                      {img.is_primary && <span className="badge" style={{ fontSize: 9.5 }}>en árbol y Pokédex</span>}
+                      {illustrations.length > 1 && !img.is_primary && (
+                        <button
+                          className="chip"
+                          style={{ fontSize: 10 }}
+                          title="Mostrar esta ilustración en el árbol y en la Pokédex"
+                          onClick={async () => {
+                            await api.post(`/api/images/${img.id}/primary`);
+                            load();
+                          }}
+                        >
+                          <Star size={10} /> Ver en árbol y Pokédex
+                        </button>
+                      )}
+                    </figcaption>
                   </figure>
                 ))}
               </div>
-            ) : tab === "fotos" && mainPhoto ? (
-              <div
-                style={{ flex: 1, display: "grid", placeItems: "center", padding: "10px 24px 18px", minHeight: 280, cursor: "zoom-in" }}
-                onClick={() => setLightbox(mainPhoto.url ?? null)}
-              >
-                <img
-                  src={mainPhoto.url || ""}
-                  alt={species.name_es || species.scientific_name}
-                  style={{ maxWidth: "100%", maxHeight: 370, objectFit: "contain", borderRadius: 10 }}
-                />
+            ) : tab === "fotos" && photos.length > 0 ? (
+              <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 280 }}>
+                <div
+                  style={{ flex: 1, display: "grid", placeItems: "center", padding: "10px 24px 6px", position: "relative", cursor: "zoom-in" }}
+                  onClick={() => openGallery(photos[Math.min(photoIndex, photos.length - 1)].id)}
+                >
+                  <img
+                    src={photos[Math.min(photoIndex, photos.length - 1)].url || ""}
+                    alt={species.name_es || species.scientific_name}
+                    style={{ maxWidth: "100%", maxHeight: 340, objectFit: "contain", borderRadius: 10 }}
+                  />
+                  {photos.length > 1 && (
+                    <>
+                      <button
+                        className="btn btn-icon"
+                        aria-label="Foto anterior"
+                        style={{ position: "absolute", left: 6, top: "50%", transform: "translateY(-50%)", background: "var(--glass)" }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPhotoIndex((i) => (i - 1 + photos.length) % photos.length);
+                        }}
+                      >
+                        <ChevronLeft size={16} />
+                      </button>
+                      <button
+                        className="btn btn-icon"
+                        aria-label="Foto siguiente"
+                        style={{ position: "absolute", right: 6, top: "50%", transform: "translateY(-50%)", background: "var(--glass)" }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPhotoIndex((i) => (i + 1) % photos.length);
+                        }}
+                      >
+                        <ChevronRight size={16} />
+                      </button>
+                      <span className="badge" style={{ position: "absolute", bottom: 4, right: 10, fontSize: 10 }}>
+                        {Math.min(photoIndex, photos.length - 1) + 1} / {photos.length}
+                      </span>
+                    </>
+                  )}
+                </div>
+                {photos.length > 1 && (
+                  <div className="row gap-6" style={{ padding: "0 20px 16px", overflowX: "auto" }}>
+                    {photos.map((p, i) => (
+                      <button
+                        key={p.id}
+                        onClick={() => setPhotoIndex(i)}
+                        aria-label={`Foto ${i + 1}`}
+                        style={{
+                          width: 46, height: 46, flex: "none", padding: 0, borderRadius: 8, overflow: "hidden",
+                          border: `2px solid ${i === Math.min(photoIndex, photos.length - 1) ? "var(--accent)" : "var(--line)"}`,
+                          background: "var(--surface-2)", cursor: "pointer",
+                        }}
+                      >
+                        <img src={p.thumb_url || p.url || ""} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             ) : (
               <div
@@ -657,7 +738,7 @@ export function SpeciesPage() {
                 {species.images.map((img) => (
                   <button
                     key={img.id}
-                    onClick={() => setLightbox(img.url ?? null)}
+                    onClick={() => openGallery(img.id)}
                     style={{
                       aspectRatio: "1", borderRadius: 9, overflow: "hidden", padding: 0, border: "1px solid var(--line)",
                       background: "var(--surface-2)", position: "relative", cursor: "zoom-in",
@@ -715,7 +796,12 @@ export function SpeciesPage() {
         </div>
       </div>
 
-      <Lightbox src={lightbox} onClose={() => setLightbox(null)} />
+      <LightboxGallery
+        images={gallery}
+        index={lightboxIndex ?? 0}
+        onIndex={setLightboxIndex}
+        onClose={() => setLightboxIndex(null)}
+      />
       <DiscoveryForm
         open={showDiscovery}
         onClose={() => setShowDiscovery(false)}

@@ -423,18 +423,36 @@ export function ImageManager({
             para ambos.
           </div>
         )}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: 10 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 10 }}>
           {illustrations.map((img) => (
-            <ImageCard
-              key={img.id}
-              img={img}
-              sexOptions
-              onSex={(s) => setSex(img.id, s)}
-              onKind={(k) => setKind(img.id, k)}
-              onRemove={() => remove(img.id)}
-            />
+            <div key={img.id} className="stack gap-6">
+              <ImageCard
+                img={img}
+                sexOptions
+                onSex={(s) => setSex(img.id, s)}
+                onKind={(k) => setKind(img.id, k)}
+                onRemove={() => remove(img.id)}
+              />
+              {/* Con macho y hembra, hay que poder elegir cuál se ve fuera. */}
+              {illustrations.length > 1 && (
+                <button
+                  className={`chip ${img.is_primary ? "active" : ""}`}
+                  style={{ fontSize: 10.5 }}
+                  onClick={() => api.post(`/api/images/${img.id}/primary`).then(onChanged)}
+                  title="Elegir cuál se muestra en el árbol y en la Pokédex"
+                >
+                  <Star size={10} /> {img.is_primary ? "Se ve en árbol y Pokédex" : "Mostrar esta"}
+                </button>
+              )}
+            </div>
           ))}
         </div>
+        {illustrations.length > 1 && (
+          <div className="tiny" style={{ opacity: 0.8 }}>
+            La elegida se usa en el árbol del inicio, en la Pokédex y en el álbum. Las dos siguen
+            visibles en la ficha, una al lado de la otra.
+          </div>
+        )}
       </div>
 
       {/* --- fotos --- */}

@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 
 from PIL import Image
+from sqlalchemy import select
 
 from app.models import ImageAsset
 from app.services import images as svc
@@ -136,3 +137,52 @@ def test_lote_valida_sexo(client, db, tmp_path, monkeypatch):
         data={"kind": "illustration", "sex": "desconocido"},
     )
     assert r.status_code == 422
+
+
+def test_la_ilustracion_elegida_es_la_del_arbol(db, tmp_path, monkeypatch):
+    """Con macho y hembra, el usuario elige cuál sale en el árbol y la Pokédex.
+
+    Elegir una no borra la otra (siguen las dos en la ficha), y volver a subir
+    una ilustración no cambia la que ya estaba elegida.
+    """
+    monkeypatch.setattr(svc.settings, "media_dir", str(tmp_path))
+    sid = _species(db, "Testus electus")
+    macho = svc.store_image(db, sid, _png(), "macho.png", kind="illustration", sex="macho")
+    hembra = svc.store_image(db, sid, _png(), "hembra.png", kind="illustration", sex="hembra")
+    db.flush()
+
+    # Sin elegir nada manda el orden de presentación (macho primero).
+    assert svc.main_image(svc.illustrations([macho, hembra])) is macho
+
+    # El usuario pulsa «Mostrar esta» en la hembra.
+    svc.set_primary(db, hembra)
+    db.flush()
+    todas = [macho, hembra]
+    assert svc.main_image(svc.illustrations(todas)) is hembra
+    assert len(svc.illustrations(todas)) == 2, "las dos siguen disponibles en la ficha"
+
+    # Y una subida posterior no le quita el sitio a la elegida.
+    otra = svc.store_image(db, sid, _png(), "otra.png", kind="illustration", sex="macho")
+    db.flush()
+    assert svc.main_image(svc.illustrations([macho, hembra, otra])) is hembra
+
+
+def test_una_tercera_ilustracion_no_borra_la_elegida(db, tmp_path, monkeypatch):
+    """Si sobra una ilustración, se descarta otra antes que la elegida."""
+    monkeypatch.setattr(svc.settings, "media_dir", str(tmp_path))
+    sid = _species(db, "Testus custos")
+    macho = svc.store_image(db, sid, _png(), "macho.png", kind="illustration", sex="macho")
+    db.flush()
+    svc.set_primary(db, macho)
+    hembra = svc.store_image(db, sid, _png(), "hembra.png", kind="illustration", sex="hembra")
+    db.flush()
+    # Tercera sin sexo: sobra una y debe irse la que NO está elegida.
+    svc.store_image(db, sid, _png(), "extra.png", kind="illustration")
+    db.flush()
+
+    vivas = svc.illustrations(
+        list(db.execute(select(ImageAsset).where(ImageAsset.species_id == sid)).scalars())
+    )
+    nombres = {a.filename for a in vivas}
+    assert macho.filename in nombres, "la elegida para el árbol no se borra"
+    assert hembra.filename not in nombres, "se descarta la que no estaba elegida"

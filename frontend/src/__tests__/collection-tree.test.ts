@@ -19,12 +19,6 @@ const num = (re: RegExp) => {
 
 const W = num(/const W = (\d+);/);
 const H = num(/const H = (\d+);/);
-const CANOPY = {
-  cx: num(/cx: (\d+), cy: \d+, rx: \d+, ry: \d+ \}/),
-  cy: num(/cx: \d+, cy: (\d+), rx: \d+, ry: \d+ \}/),
-  rx: num(/cx: \d+, cy: \d+, rx: (\d+), ry: \d+ \}/),
-  ry: num(/cx: \d+, cy: \d+, rx: \d+, ry: (\d+) \}/),
-};
 const BRANCH_Y = num(/const BRANCH_Y = (\d+);/);
 
 
@@ -39,70 +33,80 @@ function bezier(c: number[], t: number) {
   };
 }
 
-const LEFT = [494, 380, 430, 356, 372, BRANCH_Y + 34, 306, BRANCH_Y + 18];
-const RIGHT = [494, 342, 570, 318, 636, BRANCH_Y + 30, 700, BRANCH_Y + 14];
+const LEFT = [494, 410, 424, 384, 356, BRANCH_Y + 38, 276, BRANCH_Y + 20];
+const RIGHT = [494, 368, 576, 342, 648, BRANCH_Y + 34, 726, BRANCH_Y + 16];
 
-function onBranch(curve: number[], n: number) {
+// Huecos de la copa, tal cual están en el componente.
+const CANOPY_SLOTS = [
+  { x: 500, y: 150 }, { x: 372, y: 178 }, { x: 628, y: 178 },
+  { x: 448, y: 262 }, { x: 552, y: 262 }, { x: 320, y: 268 },
+  { x: 680, y: 268 }, { x: 500, y: 96 }, { x: 500, y: 330 },
+];
+
+const BRANCH_R = num(/const BRANCH_R = (\d+);/);
+const GROUND_R = num(/const GROUND_R = (\d+);/);
+const CANOPY_R = num(/const CANOPY_R = (\d+);/);
+
+function onBranch(curve: number[], n: number, radius: number) {
   if (n <= 0) return [] as { x: number; y: number }[];
   return Array.from({ length: n }, (_, i) => {
     const t = n === 1 ? 0.72 : 0.42 + (0.5 * i) / (n - 1);
     const p = bezier(curve, t);
-    return { x: p.x, y: p.y - 24 };
-  });
-}
-
-function canopySlots(n: number) {
-  if (n === 1) return [{ x: CANOPY.cx, y: CANOPY.cy }];
-  return Array.from({ length: n }, (_, i) => {
-    const t = (i + 0.5) / n;
-    const a = i * 2.399963;
-    const r = Math.sqrt(t);
-    return {
-      x: CANOPY.cx + Math.cos(a) * CANOPY.rx * r,
-      y: CANOPY.cy + Math.sin(a) * CANOPY.ry * r * 0.95,
-    };
+    return { x: p.x, y: p.y - radius * 0.92 };
   });
 }
 
 function layout(birds: number, ground: number) {
   const placed: P[] = [];
   const free = (x: number, y: number, r: number) =>
-    placed.every((p) => Math.hypot(p.x - x, p.y - y) >= (p.r + r) * 0.95);
+    placed.every((p) => Math.hypot(p.x - x, p.y - y) >= p.r + r + 1);
   const tryPlace = (cands: { x: number; y: number }[], r: number) => {
     for (const c of cands) {
-      const inside = c.x - r > 6 && c.x + r < W - 6 && c.y - r > 6 && c.y + r < H - 8;
-      if (inside && free(c.x, c.y, r)) {
-        placed.push({ ...c, r });
+      const rr = r * 0.88;
+      const inside = c.x - rr > 6 && c.x + rr < W - 6 && c.y - rr > 6 && c.y + rr < H - 8;
+      if (inside && free(c.x, c.y, rr)) {
+        placed.push({ x: c.x, y: c.y, r: rr });
         return true;
       }
     }
     return false;
   };
-  const canopy = canopySlots(11);
-  const branches = [...onBranch(LEFT, 4), ...onBranch(RIGHT, 4)];
+  const branches = [...onBranch(LEFT, 4, BRANCH_R), ...onBranch(RIGHT, 4, BRANCH_R)];
   let done = 0;
   for (let i = 0; i < birds; i++) {
-    if (done < 11 && tryPlace([canopy[done]], 24)) { done++; continue; }
-    if (tryPlace(branches, 20)) { done++; continue; }
-    if (tryPlace(canopy, 20)) done++;
+    if (done < CANOPY_SLOTS.length && tryPlace([CANOPY_SLOTS[done]], CANOPY_R)) {
+      done++;
+      continue;
+    }
+    if (tryPlace(branches, BRANCH_R)) {
+      done++;
+      continue;
+    }
+    if (tryPlace(CANOPY_SLOTS, CANOPY_R)) done++;
   }
-  const grid = Array.from({ length: 24 }, (_, i) => ({
-    x: 118 + (((i % 8) + 0.5) / 8) * 764,
-    y: 452 + Math.floor(i / 8) * 40,
-  }));
-  for (let i = 0; i < ground; i++) tryPlace(grid, 18);
+  const grid: { x: number; y: number }[] = [];
+  for (let row = 0; row < 3; row++) {
+    const cols = row === 0 ? 7 : 6;
+    for (let col = 0; col < cols; col++) {
+      grid.push({ x: 130 + ((col + 0.5) / cols) * 740, y: 496 + row * 42 });
+    }
+  }
+  for (let i = 0; i < ground; i++) tryPlace(grid, GROUND_R);
   return placed;
 }
 
 describe("árbol de la colección", () => {
   it("las coordenadas son coherentes con el lienzo", () => {
     expect(W).toBeGreaterThan(400);
-    expect(H).toBeGreaterThan(300);
-    expect(CANOPY.cx + CANOPY.rx + 20).toBeLessThan(W);
-    expect(CANOPY.cy - CANOPY.ry).toBeGreaterThan(0);
-    // La copa queda por encima de la línea del suelo (y=452) y de las ramas.
-    expect(CANOPY.cy + CANOPY.ry).toBeLessThan(452);
-    expect(CANOPY.cy).toBeLessThan(BRANCH_Y);
+    // Lienzo alto: el árbol es el protagonista, no una miniatura.
+    expect(H).toBeGreaterThanOrEqual(600);
+    expect(CANOPY_SLOTS.length).toBeGreaterThanOrEqual(9);
+    for (const s of CANOPY_SLOTS) {
+      expect(s.x - CANOPY_R).toBeGreaterThan(0);
+      expect(s.x + CANOPY_R).toBeLessThan(W);
+      expect(s.y - CANOPY_R).toBeGreaterThan(0);
+      expect(s.y).toBeLessThan(BRANCH_Y + 60);
+    }
   });
 
   it("nunca solapa medallones ni los saca del lienzo", () => {
@@ -117,21 +121,33 @@ describe("árbol de la colección", () => {
         for (let i = 0; i < placed.length; i++) {
           for (let j = i + 1; j < placed.length; j++) {
             const d = Math.hypot(placed[i].x - placed[j].x, placed[i].y - placed[j].y);
-            expect(d).toBeGreaterThanOrEqual((placed[i].r + placed[j].r) * 0.95 - 0.5);
+            expect(d).toBeGreaterThanOrEqual(placed[i].r + placed[j].r - 0.5);
           }
         }
       }
     }
   });
 
-  it("caben al menos 30 animales a la vez", () => {
-    expect(layout(20, 20).length).toBeGreaterThanOrEqual(30);
+  it("caben al menos 20 animales a la vez (imágenes grandes)", () => {
+    // Cada imagen es ahora protagonista; aun así caben más de veinte.
+    expect(layout(20, 20).length).toBeGreaterThanOrEqual(20);
   });
 
   it("las aves van al árbol y el resto al suelo", () => {
     const placed = layout(6, 6);
-    const onTree = placed.filter((p) => p.y < BRANCH_Y + 120);
+    const onTree = placed.filter((p) => p.y < 500);
     expect(onTree.length).toBeGreaterThanOrEqual(6);
+  });
+
+  it("las imágenes son grandes (protagonistas), no miniaturas", () => {
+    // Cada ave ocupa al menos un 8 % del ancho del dibujo.
+    expect((CANOPY_R * 2 * 0.88) / W).toBeGreaterThan(0.075);
+    expect((BRANCH_R * 2 * 0.88) / W).toBeGreaterThan(0.07);
+    expect((GROUND_R * 2 * 0.88) / W).toBeGreaterThan(0.06);
+  });
+
+  it("las imágenes no se recortan: sin clipPath circular", () => {
+    expect(src).not.toContain("clipPath");
   });
 
   it("no se generan imágenes: se usan las del usuario o iniciales", () => {

@@ -139,15 +139,20 @@ def store_image(
 
     if kind == "illustration":
         _enforce_illustration_rules(db, asset)
-        for other in db.execute(
+        # La ilustración que ya estaba marcada manda: si el usuario eligió que se
+        # vea la hembra en la Pokédex, subir el macho no debe cambiarla.
+        already_chosen = db.execute(
             select(ImageAsset).where(
                 ImageAsset.species_id == species_id,
                 ImageAsset.kind == "illustration",
+                ImageAsset.is_primary.is_(True),
                 ImageAsset.id != asset.id,
             )
-        ).scalars():
-            other.is_primary = False
-        asset.is_primary = True
+        ).scalars().first()
+        if already_chosen is None:
+            asset.is_primary = True
+        else:
+            asset.is_primary = False
     elif is_primary:
         for other in db.execute(
             select(ImageAsset).where(
@@ -186,7 +191,11 @@ def _enforce_illustration_rules(db: Session, asset: ImageAsset) -> None:
                 delete_image(db, other)
         return
     while len(same) > MAX_ILLUSTRATIONS:
-        victim = next((o for o in same if o.id != asset.id), None)
+        # Nunca se descarta la ilustración elegida para el árbol si hay otra
+        # que se pueda quitar en su lugar.
+        victim = next((o for o in same if o.id != asset.id and not o.is_primary), None)
+        if victim is None:
+            victim = next((o for o in same if o.id != asset.id), None)
         if victim is None:
             break
         delete_image(db, victim)

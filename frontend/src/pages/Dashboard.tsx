@@ -123,7 +123,7 @@ export function Dashboard() {
             Ver todas <ArrowUpRight size={13} />
           </Link>
         </div>
-        <div style={{ padding: "4px 14px 16px" }}>
+        <div className="tree-stage">
           <CollectionTree />
         </div>
       </section>

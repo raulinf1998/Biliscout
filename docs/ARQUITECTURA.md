@@ -107,6 +107,14 @@ ilustraciones, macho / hembra / ambos.
 - Máximo **dos ilustraciones** por especie (macho y hembra). «Ambos» sustituye a
   las demás. Las fotos son ilimitadas.
 - La ficha muestra una ilustración en grande, o las dos lado a lado etiquetadas.
+- **Con macho y hembra, tú eliges cuál se ve fuera**: el botón «Ver en árbol y
+  Pokédex» (`POST /api/images/{id}/primary`) marca la ilustración principal.
+  `services/images.main_image()` la usa para el árbol, la Pokédex y el álbum;
+  las dos siguen viéndose en la ficha. Subir una ilustración nueva **no** cambia
+  la que ya habías elegido.
+- En la ficha, las fotos se recorren sin abrir el visor: flechas, contador
+  «3 / 12» y tira de miniaturas en la pestaña «Fotos». El visor
+  (`LightboxGallery`) añade teclado ←/→/Esc, deslizar en móvil y miniaturas.
 
 - Validación con Pillow (no por extensión): un `.png` corrupto se rechaza.
 - EXIF se respeta al orientar (`exif_transpose`) y se descarta al recomprimir: evita
@@ -149,18 +157,27 @@ tiene imagen se muestran sus iniciales.
 
 Reglas de colocación:
 
-- Copa (11 huecos) → ramas (8 huecos sobre la curva de cada rama) → suelo
-  (3 hileras × 8).
-- Antes de colocar se comprueba la distancia al resto: si un hueco está ocupado
-  o se sale del lienzo, se salta. **Nunca se solapan los medallones**, aunque
-  eso deje algún hueco libre. Capacidad ~38 animales; el resto se cuenta en el
-  pie («y N más que no caben»).
-No hay aros ni bordes: la imagen se recorta en círculo y, si es PNG con
-transparencia, se ve «posada» sin fondo. Un punto de color en la esquina indica
-la rareza (con leyenda debajo). Si falta la imagen, iniciales.
+Tamaño: lienzo `1000 × 620` y el SVG ocupa **todo el ancho** de la tarjeta (en
+móvil se quitan los márgenes laterales), para que el árbol sea el protagonista y
+no una miniatura. La copa mide 252 × 146 y los huecos son grandes: radio 46 en
+copa, 42 en ramas y 36 en el suelo.
 
-Lo vigila `src/__tests__/collection-tree.test.ts` (replica la geometría y
-comprueba solapamientos para 0–24 aves y 0–24 animales de suelo).
+- Copa (9 huecos fijos) → ramas (4 posiciones por rama, sobre las **mismas**
+  curvas de Bézier que dibujan las ramas) → suelo (3 hileras de 7/6/6).
+- Antes de colocar se comprueba la distancia al resto: si un hueco está ocupado
+  o se sale del lienzo, se salta. **Nunca se solapan**, aunque eso deje algún
+  hueco libre. Capacidad ~21 animales; el resto se cuenta en el pie («y N más
+  que no caben»).
+**Nada de aro, marco ni fondo**: no hay `clipPath` ni recorte circular (era lo
+que cortaba las imágenes). La imagen se pinta entera con
+`preserveAspectRatio="xMidYMid meet"` —escalada, nunca recortada— y solo lleva
+una sombra ovalada suave debajo. Si es PNG con transparencia, se ve «posada»
+sin fondo. Un punto de color en la esquina indica la rareza (con leyenda
+debajo). Si falta la imagen, iniciales.
+
+Lo vigila `src/__tests__/collection-tree.test.ts` (replica la geometría, exige
+0 solapamientos para 0–19 aves y 0–21 animales de suelo, comprueba que las
+imágenes son grandes y que no se reintroduce un `clipPath`).
 
 ---
 
