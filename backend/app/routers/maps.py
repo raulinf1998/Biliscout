@@ -65,3 +65,22 @@ def unlocated_discoveries(db: Session = Depends(get_db)):
         "count": sum(1 for d in rows if not d.location or d.location.latitude is None),
         "note": "Descubrimientos sin coordenadas no se muestran en el mapa.",
     }
+
+
+@router.get("/geocode/reverse")
+def geocode_reverse(lat: float, lon: float, db: Session = Depends(get_db)):
+    """País / región / provincia / municipio de un punto del mapa.
+
+    Lo llama el formulario de avistamiento al tocar el mapa. Si el servicio no
+    responde, devuelve `ok: false` con el motivo: el formulario NO inventa un
+    lugar, deja los campos como estaban y avisa.
+    """
+    from ..services import geocoding
+
+    try:
+        return geocoding.reverse(db, lat, lon)
+    except geocoding.GeocodeUnavailable as exc:
+        return {
+            "ok": False,
+            "error": f"No se pudo consultar el lugar ahora mismo ({exc}). Puedes escribirlo a mano.",
+        }

@@ -120,6 +120,25 @@ a mano y no se podían importar.
 
 ---
 
+## 4 ter. Ubicación: rellenar el lugar al tocar el mapa
+
+Al registrar un avistamiento, tocar el mapa (o usar el GPS) rellena **país,
+región, provincia y localidad** sin escribir nada:
+
+- El navegador pide a **nuestro** servidor `GET /api/maps/geocode/reverse?lat&lon`;
+  nunca llama a terceros (sin claves en el cliente, sin CORS, nada se filtra).
+- El servidor consulta **Nominatim (OpenStreetMap)** con un `User-Agent` propio y
+  guarda la respuesta en `external_cache` durante 30 días: el mismo punto no sale
+  dos veces a Internet.
+- Se traduce a los campos del formulario y se descartan las repeticiones
+  («Oviedo, Principado de Asturias, España», no «Asturias, Principado de…»).
+- Si la fuente no responde, el formulario **avisa y deja los campos como están**:
+  nunca se inventa un lugar. Se puede escribir a mano.
+- `GEOCODING_ENABLED=false` desactiva la consulta en instalaciones sin salida a
+  Internet; el mapa y el resto del formulario siguen funcionando.
+
+---
+
 ## 5. Imágenes
 
 Subida: **un solo lugar** (`ImageManager`), varias imágenes a la vez o desde la

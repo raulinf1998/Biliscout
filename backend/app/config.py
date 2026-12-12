@@ -53,6 +53,12 @@ class Settings(BaseSettings):
     ebird_api_key: str | None = None
     ebird_api_url: str = "https://api.ebird.org/v2"
     wikipedia_api_url: str = "https://es.wikipedia.org/w/api.php"
+    # Geocodificación inversa: de unas coordenadas a país / región / ciudad.
+    # Nominatim (OpenStreetMap) es gratuito y no necesita clave, pero exige un
+    # User-Agent identificable y como mucho una petición por segundo; por eso el
+    # servidor cachea cada punto y el navegador nunca llama a terceros.
+    nominatim_url: str = "https://nominatim.openstreetmap.org"
+    geocoding_enabled: bool = True
     wikidata_api_url: str = "https://www.wikidata.org/w/api.php"
     enable_external_lookup: bool = True
     external_timeout_seconds: float = 12.0

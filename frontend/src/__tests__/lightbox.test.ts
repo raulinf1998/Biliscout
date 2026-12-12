@@ -76,3 +76,26 @@ describe("ficha: sin texto de más junto a la ilustración", () => {
     expect(detail).not.toContain("Usar esta<");
   });
 });
+
+describe("avistamiento: los datos del lugar se rellenan solos", () => {
+  const form = readFileSync(join(SRC, "components", "DiscoveryForm.tsx"), "utf8");
+
+  it("al tocar el mapa se pregunta al servidor por el punto", () => {
+    expect(form).toContain("/api/maps/geocode/reverse?lat=");
+    // El clic del mapa y el GPS pasan por la misma función.
+    expect(form).toMatch(/onChange=\{locate\}/);
+    expect(form).toMatch(/locate\(\[pos\.coords\.latitude/);
+    expect(form).toMatch(/setCountry\(info\.country\)/);
+    expect(form).toMatch(/setRegion\(info\.region\)/);
+    expect(form).toMatch(/setLocality\(info\.locality\)/);
+  });
+
+  it("si falla lo avisa y no inventa el lugar", () => {
+    expect(form).toMatch(/!info\.ok/);
+    expect(form).toContain("se quedan como estaban");
+  });
+
+  it("el mapa se mueve al punto del GPS", () => {
+    expect(form).toContain("flyTo");
+  });
+});
