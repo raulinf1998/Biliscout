@@ -86,6 +86,8 @@ export interface SpeciesSummary {
   discovered: boolean;
   first_discovery_date: string | null;
   is_custom: boolean;
+  /** Zona del árbol elegida a mano; null = automática por grupo. */
+  tree_zone?: "copa" | "ramas" | "suelo" | "agua" | "fondo" | null;
   primary_image_url: string | null;
   primary_thumb_url: string | null;
 }

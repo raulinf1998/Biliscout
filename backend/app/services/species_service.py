@@ -401,6 +401,7 @@ def summary_dict(species: Species, image: ImageAsset | None, assessment=None) ->
         "discovered": species.discovered,
         "first_discovery_date": species.first_discovery_date,
         "is_custom": species.is_custom,
+        "tree_zone": species.tree_zone,
         "primary_image_url": url,
         "primary_thumb_url": thumb,
     }

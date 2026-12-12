@@ -138,3 +138,27 @@ def test_ensancha_sexo_en_postgresql():
     assert "images.sex (ampliado a 60)" in applied
     sql = str(engine.begin.return_value.__enter__.return_value.execute.call_args[0][0])
     assert "ALTER COLUMN sex TYPE VARCHAR(60)" in sql
+
+
+def test_la_zona_del_arbol_se_guarda_y_se_puede_volver_a_automatico(client, db):
+    """La zona del árbol (copa, suelo, agua...) la elige el usuario."""
+    from app.models import Species
+
+    sp = Species(scientific_name="Zoneus testus", discovered=True)
+    db.add(sp)
+    db.commit()
+
+    r = client.post(f"/api/species/{sp.id}/tree-zone", json={"tree_zone": "agua"})
+    assert r.status_code == 200
+    assert r.json()["tree_zone"] == "agua"
+
+    r = client.post(f"/api/species/{sp.id}/tree-zone", json={"tree_zone": "fondo"})
+    assert r.json()["tree_zone"] == "fondo"
+
+    # Volver a «automático» (por grupo).
+    r = client.post(f"/api/species/{sp.id}/tree-zone", json={"tree_zone": None})
+    assert r.json()["tree_zone"] is None
+
+    # Una zona inventada se rechaza.
+    r = client.post(f"/api/species/{sp.id}/tree-zone", json={"tree_zone": "nube"})
+    assert r.status_code == 422

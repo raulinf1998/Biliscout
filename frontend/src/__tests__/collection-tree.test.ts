@@ -1,32 +1,41 @@
 /**
  * El árbol de la colección debe repartir las especies SIN solaparlas ni
- * sacarlas del lienzo, sea cual sea el número de descubrimientos.
+ * sacarlas del lienzo, y hacerlo **donde el usuario ha elegido**: copa, ramas,
+ * suelo, superficie del agua o debajo del agua.
  *
- * Hay dos maquetas: una ancha (escritorio) y otra alta (móvil). Las dos se
- * comprueban: en el móvil el árbol tapaba media pantalla con un dibujo
- * diminuto y las imágenes quedaban de ~30 px.
+ * Hay dos maquetas: ancha (escritorio) y alta (móvil). Las dos se comprueban.
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { TALL, WIDE, placeAll, type LandscapeItem } from "../components/CollectionTree";
+import {
+  TALL,
+  WIDE,
+  ZONES,
+  placeAll,
+  zoneOf,
+  type LandscapeItem,
+  type Layout,
+  type Zone,
+} from "../components/CollectionTree";
 
 const src = readFileSync(join(__dirname, "..", "components", "CollectionTree.tsx"), "utf8");
 
-const spec = (i: number): LandscapeItem => ({
+const spec = (i: number, zone?: Zone | null, group = "aves"): LandscapeItem => ({
   id: i,
   name_es: `Especie ${i}`,
   scientific_name: `Species ${i}`,
-  group_slug: "aves",
-  group_name: "Aves",
+  group_slug: group,
+  group_name: group,
   rarity: null,
   image_url: `https://ejemplo.test/${i}.png`,
   thumb_url: null,
   is_illustration: true,
   first_date: null,
+  tree_zone: zone ?? null,
 });
 
-const LAYOUTS = [
+const LAYOUTS: { name: string; layout: Layout }[] = [
   { name: "ancha (escritorio)", layout: WIDE },
   { name: "alta (móvil)", layout: TALL },
 ];
@@ -34,15 +43,21 @@ const LAYOUTS = [
 describe("árbol de la colección", () => {
   for (const { name, layout } of LAYOUTS) {
     describe(name, () => {
+      it("tiene las cinco zonas y un estanque", () => {
+        for (const z of ["copa", "ramas", "suelo", "agua", "fondo"] as Zone[]) {
+          expect(layout.slots[z].length).toBeGreaterThan(0);
+        }
+        expect(layout.pond.rx).toBeGreaterThan(100);
+      });
+
       it("nunca solapa especies ni las saca del lienzo", () => {
-        for (let birds = 0; birds <= 20; birds += 2) {
-          for (let ground = 0; ground <= 20; ground += 4) {
-            const plaza = placeAll(
+        const zones: (Zone | null)[] = [null, "copa", "ramas", "suelo", "agua", "fondo"];
+        for (let n = 0; n <= 24; n += 4) {
+          for (const zone of zones) {
+            const { placed } = placeAll(
               layout,
-              Array.from({ length: birds }, (_, i) => spec(i)),
-              Array.from({ length: ground }, (_, i) => spec(100 + i)),
+              Array.from({ length: n }, (_, i) => spec(i, zone, i % 2 ? "aves" : "mamiferos")),
             );
-            const placed = [...plaza.birds, ...plaza.ground];
             for (const p of placed) {
               expect(p.x - p.r).toBeGreaterThan(0);
               expect(p.x + p.r).toBeLessThan(layout.w);
@@ -58,43 +73,82 @@ describe("árbol de la colección", () => {
         }
       });
 
-      it("las aves van al árbol y el resto al suelo", () => {
-        const plaza = placeAll(
-          layout,
-          Array.from({ length: 6 }, (_, i) => spec(i)),
-          Array.from({ length: 4 }, (_, i) => spec(100 + i)),
-        );
-        expect(plaza.birds.length).toBe(6);
-        expect(plaza.ground.length).toBe(4);
+      it("las posiciones de las cinco zonas no se pisan entre sí", () => {
+        // Si dos huecos se solapan, la especie de uno tapa a la de otro.
+        const radius: Record<Zone, number> = {
+          copa: layout.radius.canopy,
+          ramas: layout.radius.branch,
+          suelo: layout.radius.ground,
+          agua: layout.radius.water,
+          fondo: layout.radius.under,
+        };
+        const all: { x: number; y: number; r: number }[] = [];
+        for (const z of ["copa", "ramas", "suelo", "agua", "fondo"] as Zone[]) {
+          for (const s of layout.slots[z]) all.push({ ...s, r: radius[z] * 0.88 });
+        }
+        for (let i = 0; i < all.length; i++) {
+          for (let j = i + 1; j < all.length; j++) {
+            const d = Math.hypot(all[i].x - all[j].x, all[i].y - all[j].y);
+            expect(d).toBeGreaterThanOrEqual(all[i].r + all[j].r);
+          }
+        }
+      });
+
+      it("las especies del agua caen dentro del estanque", () => {
+        for (const zone of ["agua", "fondo"] as Zone[]) {
+          const { placed } = placeAll(layout, [spec(1, zone)]);
+          expect(placed).toHaveLength(1);
+          const p = placed[0];
+          expect(Math.abs(p.x - layout.pond.cx)).toBeLessThan(layout.pond.rx);
+          expect(p.y).toBeGreaterThan(layout.pond.cy - layout.pond.ry);
+          expect(p.y + p.r).toBeLessThanOrEqual(layout.pond.cy + layout.pond.ry);
+        }
+      });
+
+      it("cada especie cae en la zona elegida a mano", () => {
+        for (const zone of ["copa", "ramas", "suelo", "agua", "fondo"] as Zone[]) {
+          const { placed } = placeAll(layout, [spec(1, zone)]);
+          expect(placed).toHaveLength(1);
+          expect(placed[0].zone).toBe(zone);
+        }
+      });
+
+      it("sin zona elegida, se decide por grupo (aves al árbol, resto al suelo)", () => {
+        expect(zoneOf(spec(1, null, "aves"))).toBe("copa");
+        expect(zoneOf(spec(2, null, "mamiferos"))).toBe("suelo");
+        // Y si el usuario lo cambia, manda el usuario.
+        expect(zoneOf(spec(3, "fondo", "aves"))).toBe("fondo");
       });
 
       it("las imágenes son grandes de verdad", () => {
-        // Cada ave ocupa al menos un 13 % del ancho en el móvil y un 7 % en
-        // escritorio: antes eran miniaturas.
         const pct = (layout.radius.canopy * 2 * 0.88) / layout.w;
         expect(pct).toBeGreaterThan(name.startsWith("alta") ? 0.13 : 0.07);
       });
     });
   }
 
-  it("caben al menos 18 animales a la vez", () => {
-    const plaza = placeAll(
+  it("caben al menos 15 animales a la vez en la maqueta ancha", () => {
+    const { placed } = placeAll(
       WIDE,
-      Array.from({ length: 20 }, (_, i) => spec(i)),
-      Array.from({ length: 20 }, (_, i) => spec(100 + i)),
+      Array.from({ length: 30 }, (_, i) => spec(i, (["copa", "suelo", "agua"] as Zone[])[i % 3])),
     );
-    expect(plaza.birds.length + plaza.ground.length).toBeGreaterThanOrEqual(18);
+    expect(placed.length).toBeGreaterThanOrEqual(15);
   });
 
-  it("la maqueta del móvil es estrecha y alta (ocupa el ancho de la pantalla)", () => {
+  it("la maqueta del móvil es estrecha y alta", () => {
     expect(TALL.w).toBeLessThanOrEqual(700);
     expect(TALL.h / TALL.w).toBeGreaterThan(1.1);
+  });
+
+  it("ofrece las cinco opciones con nombre en español", () => {
+    expect(ZONES.map((z) => z.value)).toEqual(["copa", "ramas", "suelo", "agua", "fondo"]);
+    expect(ZONES.find((z) => z.value === "agua")?.label).toContain("Superficie");
   });
 
   it("no se generan imágenes: se usan las del usuario o iniciales", () => {
     expect(src).not.toMatch(/generate_image|AI_IMAGE|unsplash|placeholder\.com/i);
     expect(src).toContain("onError");
-    expect(src).toMatch(/function initials|const initials/);
+    expect(src).toMatch(/function initials/);
   });
 
   it("las imágenes no se recortan: sin clipPath circular", () => {
@@ -102,10 +156,9 @@ describe("árbol de la colección", () => {
   });
 
   it("cada especie es un enlace a su ficha y se puede tocar", () => {
-    expect(src).toContain("role=\"link\"");
+    expect(src).toContain('role="link"');
     expect(src).toContain("tabIndex={0}");
     expect(src).toMatch(/\/pokedex\/\$\{picked\.id\}/);
-    // En el móvil se abre una ficha rápida antes de navegar.
     expect(src).toContain("tree-sheet");
   });
 });

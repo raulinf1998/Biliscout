@@ -282,6 +282,28 @@ def update_species(species_id: int, payload: SpeciesUpdate, db: Session = Depend
     return get_species(species_id, db)
 
 
+@router.post("/species/{species_id}/tree-zone", response_model=SpeciesDetail)
+def set_tree_zone(species_id: int, payload: dict, db: Session = Depends(get_db)):
+    """Elige a mano dónde se dibuja la especie en el árbol de la colección.
+
+    Antes se decidía solo por el grupo (aves → árbol, resto → suelo). Ahora el
+    usuario manda: copa, ramas, suelo, superficie del agua o debajo del agua.
+    `{"tree_zone": null}` vuelve a la decisión automática por grupo.
+    """
+    from ..schemas import TreeZoneIn
+
+    species = db.get(Species, species_id)
+    if not species:
+        raise HTTPException(404, "Especie no encontrada")
+    try:
+        data = TreeZoneIn.model_validate(payload)
+    except ValueError as exc:  # zona desconocida (p. ej. «nube»)
+        raise HTTPException(422, f"Zona del árbol no válida: {exc}") from exc
+    species.tree_zone = data.tree_zone
+    db.commit()
+    return get_species(species_id, db)
+
+
 @router.delete("/species/{species_id}", status_code=204)
 def delete_species(species_id: int, db: Session = Depends(get_db)):
     species = db.get(Species, species_id)

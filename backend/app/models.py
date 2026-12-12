@@ -147,6 +147,9 @@ class Species(Base, TimestampMixin):
     first_discovery_location_id: Mapped[int | None] = mapped_column(
         ForeignKey("locations.id", ondelete="SET NULL")
     )
+    # Dónde se dibuja la especie en el árbol de la colección:
+    # copa | ramas | suelo | agua | fondo | NULL (sin elegir → se decide por grupo).
+    tree_zone: Mapped[str | None] = mapped_column(String(20))
     is_custom: Mapped[bool] = mapped_column(Boolean, default=False)  # creada a mano
     notes: Mapped[str | None] = mapped_column(Text)
     tags: Mapped[list | None] = mapped_column(JSON, default=list)

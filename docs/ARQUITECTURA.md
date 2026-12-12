@@ -208,21 +208,47 @@ tiene imagen se muestran sus iniciales.
 Dos maquetas, medidas en píxeles CSS (`ResizeObserver`), porque una sola no
 sirve para las dos pantallas:
 
-- **Ancha** (≥ 620 px): lienzo `1000 × 620`, copa de 252 × 146.
-- **Alta** (< 620 px, móvil): lienzo `640 × 880` que ocupa **todo el ancho de la
+- **Ancha** (≥ 620 px): lienzo `1000 × 742`, copa de 250 × 145, estanque de
+  320 × 110.
+- **Alta** (< 620 px, móvil): lienzo `440 × 848` que ocupa **todo el ancho de la
   pantalla** (la tarjeta pierde márgenes y borde en móvil). Las imágenes son
-  todavía más grandes (radio 58) y la copa lleva 7 huecos.
+  todavía más grandes (radio 58) y el estanque es 215 × 115.
 
 Antes el móvil reutilizaba el dibujo ancho: al ser estrecho, cada ave quedaba
 de ~30 px y el árbol parecía una miniatura centrada. Ahora el árbol es lo
 primero de la pantalla de inicio, justo bajo la cabecera.
 
-Colocación: copa (9 huecos en ancho, 7 en alto) → ramas (4 y 3 posiciones por
-rama, sobre las **mismas** curvas de Bézier que dibujan las ramas) → suelo
-(3 hileras de 7/6/6 en ancho; 5+4 en alto). Antes de colocar se comprueba la
-distancia al resto: si un hueco está ocupado o se sale del lienzo, se salta.
-**Nunca se solapan**, aunque eso deje algún hueco libre. El resto se cuenta en
-el pie («y N más que no caben»).
+### Las cinco zonas (y el agua)
+
+Las especies no se reparten solas: cada una tiene su **zona**, y la elige el
+usuario en su ficha (tarjeta «Dónde vive en el árbol»): **copa del árbol**,
+**ramas**, **suelo**, **superficie del agua** o **debajo del agua**. Se guarda
+en el servidor (`species.tree_zone`), así que sobrevive a recargas, al móvil y
+a cada despliegue. La opción **Automático** borra la elección y vuelve a la
+regla por grupo: aves → copa; el resto → suelo. Ese automático es solo el
+punto de partida; en cuanto el usuario elige, manda el usuario.
+
+`POST /api/species/{id}/tree-zone` con `{"tree_zone": "agua"}` (o `null` para
+volver a automático) devuelve la ficha actualizada; una zona desconocida
+responde **422**. El campo viaja también en `/api/collection/landscape`, así
+que el árbol no necesita una petición por especie.
+
+El **estanque** se dibuja como una elipse con degradado (superficie clara
+arriba, fondo oscuro abajo) y una línea de brillo. La **superficie** es una
+hilera sobre la lámina de agua; **debajo del agua** van dos hileras dentro del
+estanque, con la imagen un poco atenuada (`Silhouette`) para que se lea como
+sumergida. Los peces, anfibios, reptiles acuáticos o aves buceadoras se ven,
+literalmente, en el agua.
+
+Colocación: copa (4 huecos) → ramas (3 por rama en ancho, 2 en móvil, sobre las
+**mismas** curvas de Bézier que dibujan las ramas y repartidas por longitud de
+curva, no por `t`, para que no se apiñen en la punta) → suelo (6 huecos) →
+superficie (8 en ancho, 5 en alto) → fondo (11 y 7). Antes de colocar se
+comprueba la distancia al resto y que el hueco quepa en el lienzo (y dentro del
+estanque, en las zonas de agua). Si la zona elegida está llena, se prueba la
+vecina más parecida (agua ↔ fondo; copa ↔ ramas) antes de dejar la especie
+fuera; **nunca se solapan**, y lo que no cabe se cuenta en el pie
+(«y N más que no caben»).
 
 **Cada especie es un enlace**: se toca y se abre su ficha. En el móvil se
 enseña antes una ficha rápida (nombre, imagen, grupo, rareza) con los botones
@@ -237,9 +263,11 @@ una sombra ovalada suave debajo. Si es PNG con transparencia, se ve «posada»
 sin fondo. Un punto de color en la esquina indica la rareza (con leyenda
 debajo). Si falta la imagen, iniciales.
 
-Lo vigila `src/__tests__/collection-tree.test.ts` (replica la geometría, exige
-0 solapamientos para 0–19 aves y 0–21 animales de suelo, comprueba que las
-imágenes son grandes y que no se reintroduce un `clipPath`).
+Lo vigila `src/__tests__/collection-tree.test.ts`: exige que los huecos de las
+cinco zonas **no se pisen entre sí**, que ninguna especie se salga del lienzo
+(0–24 especies en cada zona y en automático), que las del agua caigan dentro
+del estanque, que la zona elegida a mano se respete, que las imágenes sean
+grandes y que no vuelva el `clipPath`.
 
 ---
 
@@ -274,5 +302,5 @@ imágenes son grandes y que no se reintroduce un `clipPath`).
 | Polígonos de distribución | GBIF no los da para todas las especies; eBird los tiene tras registro. Se dibujarán cuando haya fuente fiable. |
 | Migraciones Alembic | Solo si el esquema empieza a cambiar con datos reales. |
 | Edición de descubrimientos desde la UI | La API ya lo soporta (`PATCH /api/discoveries/{id}`); falta el formulario. |
-| Pruebas de UI automatizadas | 89 pruebas de backend + 11 de frontend (`npm test`) + `tsc` y build. No hay pruebas de render en navegador real. |
+| Pruebas de UI automatizadas | 116 pruebas de backend + 36 de frontend (`npm test`) + `tsc` y build. No hay pruebas de render en navegador real. |
 | Notificaciones de especies nuevas | Sin valor real sin fuente de avistamientos locales. |

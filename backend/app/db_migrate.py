@@ -23,6 +23,10 @@ ADDED_COLUMNS: dict[str, list[tuple[str, str, str | None]]] = {
         # macho | hembra | ambos | texto libre | NULL: dos ilustraciones por especie.
         ("sex", "VARCHAR(60)", None),
     ],
+    "species": [
+        # Zona del árbol elegida por el usuario (copa, suelo, agua...).
+        ("tree_zone", "VARCHAR(20)", None),
+    ],
 }
 
 # tabla → columnas que se ENSANCHAN si se quedaron cortas: (nombre, caracteres)

@@ -18,6 +18,7 @@ import "leaflet/dist/leaflet.css";
 import { DiscoveryForm } from "../components/DiscoveryForm";
 import { ImageManager } from "../components/ImageManager";
 import { SpeciesEditForm } from "../components/SpeciesEditForm";
+import { ZONES, type Zone } from "../components/CollectionTree";
 
 const DIST_LABELS: Record<string, string> = {
   year_round: "Todo el año",
@@ -473,6 +474,13 @@ export function SpeciesPage() {
       {/* ============ CUERPO ============ */}
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(280px, 340px)", gap: 20, alignItems: "start" }} className="detail-split">
         <div className="stack gap-20">
+          {/* dónde se dibuja en el árbol: lo elige el usuario */}
+          <TreeZoneCard
+            speciesId={species.id}
+            current={species.tree_zone ?? null}
+            onSaved={load}
+          />
+
           {/* secciones científicas */}
           <section className="card card-pad">
             <div className="row-between" style={{ marginBottom: 4 }}>
@@ -978,5 +986,81 @@ function RarityEditor({
         <textarea className="textarea" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ej.: muy escasa en Asturias pese a ser común en Europa." />
       </Field>
     </Modal>
+  );
+}
+
+
+/**
+ * «Dónde se dibuja en el árbol».
+ *
+ * Antes la zona se decidía sola por el grupo (aves al árbol, resto al suelo).
+ * Ahora se elige a mano: copa, ramas, suelo, superficie del agua o debajo del
+ * agua. Sin elegir nada, se mantiene la decisión automática por grupo.
+ */
+function TreeZoneCard({
+  speciesId,
+  current,
+  onSaved,
+}: {
+  speciesId: number;
+  current: Zone | null;
+  onSaved: () => void;
+}) {
+  const [saving, setSaving] = useState<Zone | "auto" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const save = async (zone: Zone | null) => {
+    setSaving(zone ?? "auto");
+    setError(null);
+    try {
+      await api.post(`/api/species/${speciesId}/tree-zone`, { tree_zone: zone });
+      onSaved();
+    } catch (e) {
+      setError((e as ApiError).message);
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  return (
+    <section className="card card-pad">
+      <div className="panel-title" style={{ marginBottom: 6 }}>
+        <span className="row gap-8">
+          <Leaf size={16} style={{ color: "var(--accent)" }} /> Dónde se dibuja en tu árbol
+        </span>
+      </div>
+      <p className="muted" style={{ fontSize: 12, marginBottom: 12 }}>
+        Elige el sitio de esta especie en el árbol de la colección. Si no eliges nada, las aves se
+        posan en la copa y el resto se queda en el suelo.
+      </p>
+      <div className="row gap-6" style={{ flexWrap: "wrap" }}>
+        {ZONES.map((z) => (
+          <button
+            key={z.value}
+            className={`chip ${current === z.value ? "active" : ""}`}
+            style={{ fontSize: 11.5 }}
+            title={z.hint}
+            disabled={saving !== null}
+            onClick={() => void save(z.value)}
+          >
+            {z.label}
+          </button>
+        ))}
+        <button
+          className={`chip ${current === null ? "active" : ""}`}
+          style={{ fontSize: 11.5 }}
+          disabled={saving !== null}
+          onClick={() => void save(null)}
+        >
+          Automático
+        </button>
+      </div>
+      {saving !== null && (
+        <div className="tiny" style={{ marginTop: 8, opacity: 0.8 }}>Guardando…</div>
+      )}
+      {error && (
+        <div className="tiny" style={{ marginTop: 8, color: "var(--danger)" }}>{error}</div>
+      )}
+    </section>
   );
 }

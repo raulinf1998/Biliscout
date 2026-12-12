@@ -157,6 +157,18 @@ Un único puerto publicado (`8080`). nginx sirve la PWA y hace de proxy inverso,
   Los puntos de GBIF se etiquetan explícitamente como *observaciones*, nunca como área
   de distribución.
 
+### El árbol de la colección
+- Pantalla de inicio con un árbol dibujado en SVG propio (nada de imágenes generadas):
+  cada especie descubierta aparece en su sitio y **se toca para abrir su ficha**.
+- **La zona la eliges tú**: copa del árbol, ramas, suelo, **superficie del agua** o
+  **debajo del agua**, desde la ficha de la especie. Se guarda en el servidor y se
+  mantiene entre recargas, móvil y despliegues. «Automático» vuelve a la regla por
+  grupo (aves al árbol, resto al suelo).
+- El **estanque** dibuja las zonas de agua: la hilera de superficie y las dos hileras
+  sumergidas (atenuadas) para peces, anfibios o aves buceadoras.
+- Dos maquetas (ancha de escritorio y alta de móvil), sin solapes, sin recortar las
+  imágenes y con las imágenes grandes incluso en el móvil.
+
 ### Rareza
 - Motor en `services/rarity.py`: **regional (65 %) + global (35 %)**, con umbrales
   documentados y auditables sobre registros reales de GBIF.
@@ -215,6 +227,7 @@ biliscout-<fecha>.zip
 | `animal_groups`, `families`, `species` | catálogo y taxonomía |
 | `species_external_ids` | claves GBIF/eBird por especie |
 | `species_field_sources` | **procedencia campo a campo** + marca `is_manual` |
+| `species.tree_zone` | zona elegida en el árbol de la colección (`null` = automático) |
 | `external_sources`, `external_cache` | licencias/atribución y caché de APIs |
 | `images` | ilustración / personal / adicional, principal, autoría, licencia |
 | `locations`, `discoveries` | descubrimientos y su geografía |
@@ -235,10 +248,11 @@ biliscout-<fecha>.zip
 cd backend && ../.venv/bin/python -m pytest tests -q
 ```
 
-49 pruebas que cubren lo delicado: rareza (no inventar, umbrales, ajuste manual),
+116 pruebas que cubren lo delicado: rareza (no inventar, umbrales, ajuste manual),
 protección de campos manuales frente a APIs, importación con procedencia, caídas de red,
 conservación de la primera fecha, imágenes (validación, miniaturas, borrado físico),
-objetivos que se autocompletan, logros, idempotencia del sync y protección por token.
+objetivos que se autocompletan, logros, idempotencia del sync, protección por token,
+geocodificación inversa (con Nominatim simulado), copias de seguridad y la zona del árbol.
 
 ```bash
 cd frontend && npm test && npm run typecheck && npm run build

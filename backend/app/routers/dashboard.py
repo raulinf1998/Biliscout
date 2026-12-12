@@ -77,6 +77,9 @@ def collection_landscape(limit: int = 120, db: Session = Depends(get_db)):
             "image_url": url,
             "thumb_url": thumb,
             "is_illustration": bool(chosen and chosen.kind == "illustration"),
+            # Zona elegida a mano (None = sin elegir). La usan los tests y la UI.
+            "tree_zone": sp.tree_zone,
+            "group_id": sp.group_id,
             "first_date": sp.first_discovery_date,
         }
         (birds if (group and group.slug == "aves") else ground).append(item)

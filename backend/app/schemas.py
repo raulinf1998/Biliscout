@@ -243,6 +243,8 @@ class SpeciesBase(BaseModel):
     conservation_status: str | None = None
     notes: str | None = None
     tags: list[str] | None = None
+    # Zona del árbol elegida a mano. None = no elegida (se decide por grupo).
+    tree_zone: Literal["copa", "ramas", "suelo", "agua", "fondo"] | None = None
 
 
 class SpeciesCreate(SpeciesBase):
@@ -256,8 +258,15 @@ class SpeciesUpdate(SpeciesBase):
     """Actualización. Solo los campos enviados se consideran editados a mano."""
 
 
+class TreeZoneIn(BaseModel):
+    """Zona del árbol elegida a mano. `None` = automática (por grupo)."""
+
+    tree_zone: Literal["copa", "ramas", "suelo", "agua", "fondo"] | None = None
+
+
 class SpeciesSummary(ORMModel):
     id: int
+    tree_zone: str | None = None
     uuid: str
     scientific_name: str
     canonical_name: str | None = None
