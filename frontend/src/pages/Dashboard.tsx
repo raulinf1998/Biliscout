@@ -100,23 +100,13 @@ export function Dashboard() {
         </div>
       </section>
 
-      {data.pending_rarity > 0 && (
-        <div style={{ marginBottom: 18 }}>
-          <Notice tone="warn">
-            <strong>{data.pending_rarity}</strong> especie{data.pending_rarity === 1 ? "" : "s"}{" "}
-            descubierta{data.pending_rarity === 1 ? "" : "s"} sin rareza calculada. Puedes calcularla
-            desde su ficha (requiere conexión a GBIF) o asignarla manualmente.
-          </Notice>
-        </div>
-      )}
-
-      {/* -------- árbol de la colección -------- */}
-      <section className="card" style={{ marginBottom: 22, overflow: "hidden" }}>
+      {/* -------- árbol de la colección: ocupa todo el ancho disponible -------- */}
+      <section className="card tree-card" style={{ marginBottom: 22 }}>
         <div className="row-between" style={{ padding: "18px 20px 4px", flexWrap: "wrap", gap: 10 }}>
           <div>
             <div className="panel-title">El árbol de tu colección</div>
             <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
-              Cada ave se posa en una rama; los demás animales, al pie del árbol.
+              Toca una especie para abrir su ficha.
             </div>
           </div>
           <Link to="/pokedex" className="btn btn-sm btn-outline">
@@ -127,6 +117,16 @@ export function Dashboard() {
           <CollectionTree />
         </div>
       </section>
+
+      {data.pending_rarity > 0 && (
+        <div style={{ marginBottom: 18 }}>
+          <Notice tone="warn">
+            <strong>{data.pending_rarity}</strong> especie{data.pending_rarity === 1 ? "" : "s"}{" "}
+            descubierta{data.pending_rarity === 1 ? "" : "s"} sin rareza calculada. Puedes calcularla
+            desde su ficha (requiere conexión a GBIF) o asignarla manualmente.
+          </Notice>
+        </div>
+      )}
 
       {/* -------- stats -------- */}
       <section className="grid-3" style={{ marginBottom: 22, gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))" }}>

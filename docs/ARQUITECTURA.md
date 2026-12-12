@@ -159,19 +159,31 @@ ramas y copa con curvas de Bézier. No se generan imágenes ni se usan fotos de
 terceros; los medallones son tus ilustraciones o fotos, y si una especie no
 tiene imagen se muestran sus iniciales.
 
-Reglas de colocación:
+Dos maquetas, medidas en píxeles CSS (`ResizeObserver`), porque una sola no
+sirve para las dos pantallas:
 
-Tamaño: lienzo `1000 × 620` y el SVG ocupa **todo el ancho** de la tarjeta (en
-móvil se quitan los márgenes laterales), para que el árbol sea el protagonista y
-no una miniatura. La copa mide 252 × 146 y los huecos son grandes: radio 46 en
-copa, 42 en ramas y 36 en el suelo.
+- **Ancha** (≥ 620 px): lienzo `1000 × 620`, copa de 252 × 146.
+- **Alta** (< 620 px, móvil): lienzo `640 × 880` que ocupa **todo el ancho de la
+  pantalla** (la tarjeta pierde márgenes y borde en móvil). Las imágenes son
+  todavía más grandes (radio 58) y la copa lleva 7 huecos.
 
-- Copa (9 huecos fijos) → ramas (4 posiciones por rama, sobre las **mismas**
-  curvas de Bézier que dibujan las ramas) → suelo (3 hileras de 7/6/6).
-- Antes de colocar se comprueba la distancia al resto: si un hueco está ocupado
-  o se sale del lienzo, se salta. **Nunca se solapan**, aunque eso deje algún
-  hueco libre. Capacidad ~21 animales; el resto se cuenta en el pie («y N más
-  que no caben»).
+Antes el móvil reutilizaba el dibujo ancho: al ser estrecho, cada ave quedaba
+de ~30 px y el árbol parecía una miniatura centrada. Ahora el árbol es lo
+primero de la pantalla de inicio, justo bajo la cabecera.
+
+Colocación: copa (9 huecos en ancho, 7 en alto) → ramas (4 y 3 posiciones por
+rama, sobre las **mismas** curvas de Bézier que dibujan las ramas) → suelo
+(3 hileras de 7/6/6 en ancho; 5+4 en alto). Antes de colocar se comprueba la
+distancia al resto: si un hueco está ocupado o se sale del lienzo, se salta.
+**Nunca se solapan**, aunque eso deje algún hueco libre. El resto se cuenta en
+el pie («y N más que no caben»).
+
+**Cada especie es un enlace**: se toca y se abre su ficha. En el móvil se
+enseña antes una ficha rápida (nombre, imagen, grupo, rareza) con los botones
+«Volver al árbol» y «Abrir ficha», para que un roce no cambie de pantalla; en
+escritorio el clic va directo a `/pokedex/:id`. También responde al teclado
+(`role="link"`, `tabIndex=0`, Enter/Espacio).
+
 **Nada de aro, marco ni fondo**: no hay `clipPath` ni recorte circular (era lo
 que cortaba las imágenes). La imagen se pinta entera con
 `preserveAspectRatio="xMidYMid meet"` —escalada, nunca recortada— y solo lleva

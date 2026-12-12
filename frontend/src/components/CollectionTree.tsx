@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { X } from "lucide-react";
 import { api } from "../lib/api";
 import { Spinner } from "./ui";
 
@@ -12,6 +13,14 @@ import { Spinner } from "./ui";
  *
  * Si una especie no tiene imagen, se dibuja una hoja con sus iniciales: nunca
  * se simula una foto.
+ *
+ * Dos maquetas, porque una sola no sirve para las dos pantallas:
+ *  - **ancha** (escritorio/tableta): copa + ramas laterales + suelo, 1000×620.
+ *  - **alta** (móvil): un árbol vertical que ocupa TODO el ancho de la pantalla,
+ *    con imágenes más grandes. Antes el móvil reutilizaba el dibujo ancho y,
+ *    al ser estrecho, cada ave quedaba de 30 px.
+ *
+ * Cada especie es un enlace a su ficha (`/pokedex/:id`): se toca y se abre.
  */
 
 export interface LandscapeItem {
@@ -35,7 +44,7 @@ interface Landscape {
 
 const W = 1000;
 const H = 620;
-// Reparto de las aves entre copa y ramas bajas.
+// Reparto de las aves entre copa y ramas bajas (maqueta ancha).
 const CANOPY = { cx: 500, cy: 214, rx: 252, ry: 146 };
 const BRANCH_Y = 286;
 
@@ -50,7 +59,23 @@ const RARITY_RING: Record<string, string> = {
 // Curvas de las dos ramas laterales (las mismas del dibujo).
 const LEFT_BRANCH: Bezier = [494, 410, 424, 384, 356, BRANCH_Y + 38, 276, BRANCH_Y + 20];
 const RIGHT_BRANCH: Bezier = [494, 368, 576, 342, 648, BRANCH_Y + 34, 726, BRANCH_Y + 16];
+
 type Bezier = [number, number, number, number, number, number, number, number];
+type Spot = { x: number; y: number; r: number; item: LandscapeItem };
+export type Layout = {
+  w: number;
+  h: number;
+  radius: { canopy: number; branch: number; ground: number };
+  canopy: { cx: number; cy: number; rx: number; ry: number };
+  branchY: number;
+  left: Bezier;
+  right: Bezier;
+  trunk: { baseX: number; baseY: number; topY: number; width: number };
+  groundLine: { y: number; x0: number; x1: number; lift: number };
+  canopySlots: { x: number; y: number }[];
+  branchCount: number;
+  groundSlots: { x: number; y: number }[];
+};
 
 /** Punto de un tramo de Bézier cúbico. */
 function bezierAt([x0, y0, x1, y1, x2, y2, x3, y3]: Bezier, t: number) {
@@ -66,26 +91,18 @@ function branchPath([x0, y0, x1, y1, x2, y2, x3, y3]: Bezier) {
   return `M ${x0} ${y0} C ${x1} ${y1}, ${x2} ${y2}, ${x3} ${y3}`;
 }
 
-/** Aves apoyadas sobre una rama, del tronco hacia la punta. */
-function onBranch(curve: Bezier, count: number, radius: number) {
-  if (count <= 0) return [];
-  const out = [];
-  for (let i = 0; i < count; i++) {
-    const t = count === 1 ? 0.72 : 0.42 + (0.5 * i) / (count - 1);
-    const { x, y } = bezierAt(curve, t);
-    out.push({ x, y: y - radius * 0.92 }); // la imagen se posa sobre el trazo
-  }
-  return out;
-}
-
-// Radios de las imágenes: grandes, para que se vean de verdad.
-const CANOPY_R = 46;
-const BRANCH_R = 42;
-const GROUND_R = 36;
-
-/** Nueve huecos amplios en la copa (más grandes y menos apretados). */
-function canopySlotsBig() {
-  return [
+// -------------------------------------------------------------- maqueta ancha
+export const WIDE: Layout = {
+  w: W,
+  h: H,
+  radius: { canopy: 46, branch: 42, ground: 36 },
+  canopy: CANOPY,
+  branchY: BRANCH_Y,
+  left: LEFT_BRANCH,
+  right: RIGHT_BRANCH,
+  trunk: { baseX: 496, baseY: 526, topY: BRANCH_Y + 6, width: 22 },
+  groundLine: { y: 532, x0: 40, x1: 960, lift: 38 },
+  canopySlots: [
     { x: 500, y: 150 },
     { x: 372, y: 178 },
     { x: 628, y: 178 },
@@ -95,7 +112,67 @@ function canopySlotsBig() {
     { x: 680, y: 268 },
     { x: 500, y: 96 },
     { x: 500, y: 330 },
-  ];
+  ],
+  branchCount: 4,
+  groundSlots: (() => {
+    const out: { x: number; y: number }[] = [];
+    for (let row = 0; row < 3; row++) {
+      const cols = row === 0 ? 7 : 6;
+      for (let col = 0; col < cols; col++) {
+        out.push({ x: 130 + ((col + 0.5) / cols) * 740, y: 496 + row * 42 });
+      }
+    }
+    return out;
+  })(),
+};
+
+// --------------------------------------------------------------- maqueta alta
+// Pensada para el móvil: lienzo estrecho y alto ocupando todo el ancho.
+const TALL_H = 880;
+export const TALL: Layout = {
+  w: 640,
+  h: TALL_H,
+  radius: { canopy: 58, branch: 52, ground: 46 },
+  canopy: { cx: 320, cy: 270, rx: 225, ry: 158 },
+  branchY: 430,
+  left: [316, 560, 268, 530, 220, 500, 118, 470],
+  right: [316, 530, 372, 500, 424, 470, 522, 440],
+  trunk: { baseX: 320, baseY: 690, topY: 436, width: 26 },
+  groundLine: { y: 700, x0: 24, x1: 616, lift: 26 },
+  canopySlots: [
+    { x: 265, y: 140 },
+    { x: 375, y: 140 },
+    { x: 193, y: 244 },
+    { x: 320, y: 244 },
+    { x: 447, y: 244 },
+    { x: 208, y: 348 },
+    { x: 432, y: 348 },
+  ],
+  branchCount: 3,
+  groundSlots: (() => {
+    const out: { x: number; y: number }[] = [];
+    for (let row = 0; row < 2; row++) {
+      const cols = row === 0 ? 5 : 4;
+      for (let col = 0; col < cols; col++) {
+        out.push({ x: 86 + ((col + 0.5) / cols) * 468, y: 728 + row * 78 });
+      }
+    }
+    return out;
+  })(),
+};
+
+/** Aves posadas sobre una rama, del tronco hacia la punta. */
+function branchSlots(layout: Layout): { x: number; y: number }[] {
+  const out: { x: number; y: number }[] = [];
+  for (const curve of [layout.left, layout.right]) {
+    const n = layout.branchCount;
+    for (let i = 0; i < n; i++) {
+      const t = n === 1 ? 0.72 : 0.42 + (0.5 * i) / (n - 1);
+      const { x, y } = bezierAt(curve, t);
+      out.push({ x, y: y - layout.radius.branch * 0.92 });
+    }
+  }
+  return out;
 }
 
 function initials(item: LandscapeItem) {
@@ -104,12 +181,15 @@ function initials(item: LandscapeItem) {
   return ((words[0]?.[0] ?? "?") + (words[1]?.[0] ?? "")).toUpperCase();
 }
 
+function fullName(item: LandscapeItem) {
+  return item.name_es || item.scientific_name;
+}
+
 /**
- * Una especie en el árbol: solo su imagen, recortada y limpia.
+ * Una especie en el árbol: solo su imagen, limpia.
  *
  * - Sin aro, sin borde, sin fondo y SIN recorte circular: la ilustración se ve
  *   entera (y su transparencia se respeta), «posada» sobre la rama.
- * - El hueco es grande para que la imagen sea protagonista.
  * - Si no hay imagen, se cae a las iniciales (nunca una imagen inventada).
  */
 function Silhouette({ item, size }: { item: LandscapeItem; size: number }) {
@@ -131,14 +211,14 @@ function Silhouette({ item, size }: { item: LandscapeItem; size: number }) {
         >
           {initials(item)}
         </text>
-        <title>{item.name_es || item.scientific_name}</title>
+        <title>{fullName(item)}</title>
       </g>
     );
   }
 
   return (
     <g>
-      <title>{`${item.name_es || item.scientific_name}${item.rarity ? ` · ${item.rarity}` : ""}`}</title>
+      <title>{`${fullName(item)}${item.rarity ? ` · ${item.rarity}` : ""}`}</title>
       {/* SIN recorte circular y sin aro: la imagen se ve entera, con su
           transparencia. La sombra es un óvalo suave bajo ella, no un marco. */}
       <ellipse cy={size * 0.44} rx={size * 0.3} ry={size * 0.05} fill="var(--ink-4)" opacity={0.12} />
@@ -155,19 +235,76 @@ function Silhouette({ item, size }: { item: LandscapeItem; size: number }) {
         <circle
           cx={size * 0.4}
           cy={size * 0.4}
-          r={3.4}
+          r={size * 0.075}
           fill={RARITY_RING[item.rarity] ?? "var(--ink-4)"}
           stroke="var(--card)"
-          strokeWidth={1.3}
+          strokeWidth={size * 0.028}
         />
       )}
     </g>
   );
 }
 
+/**
+ * Coloca todas las especies sin solaparlas y sin salirse del lienzo.
+ *
+ * Se coloca en orden de descubrimiento; si un hueco queda demasiado cerca de
+ * otro, se salta (mejor dejar un hueco que montar una imagen encima de otra).
+ */
+export function placeAll(layout: Layout, birds: LandscapeItem[], ground: LandscapeItem[]) {
+  const placed: Spot[] = [];
+  const free = (x: number, y: number, r: number) =>
+    placed.every((p) => Math.hypot(p.x - x, p.y - y) >= p.r + r + 1);
+
+  const tryPlace = (cands: { x: number; y: number }[], r: number, item: LandscapeItem) => {
+    for (const c of cands) {
+      // Se compara con el radio VISIBLE (la imagen ocupa un poco menos que el
+      // hueco), así caben más y no se pisan.
+      const rr = r * 0.88;
+      const inside =
+        c.x - rr > 6 && c.x + rr < layout.w - 6 && c.y - rr > 6 && c.y + rr < layout.h - 8;
+      if (inside && free(c.x, c.y, rr)) {
+        placed.push({ ...c, r: rr, item });
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // Aves: copa primero (huecos grandes), luego las ramas.
+  const canopy = layout.canopySlots;
+  const branches = branchSlots(layout);
+  let birdsPlaced = 0;
+  for (const item of birds) {
+    if (
+      birdsPlaced < canopy.length &&
+      tryPlace([canopy[birdsPlaced]], layout.radius.canopy, item)
+    ) {
+      birdsPlaced++;
+      continue;
+    }
+    if (tryPlace(branches, layout.radius.branch, item)) {
+      birdsPlaced++;
+      continue;
+    }
+    if (tryPlace(canopy, layout.radius.canopy, item)) birdsPlaced++;
+  }
+
+  for (const item of ground) tryPlace(layout.groundSlots, layout.radius.ground, item);
+
+  const onTree = placed.filter((p) => birds.includes(p.item));
+  const onGround = placed.filter((p) => !birds.includes(p.item));
+  return { birds: onTree, ground: onGround, hidden: birds.length + ground.length - placed.length };
+}
+
 export function CollectionTree({ compact = false }: { compact?: boolean }) {
   const [data, setData] = useState<Landscape | null>(null);
   const [error, setError] = useState(false);
+  const [picked, setPicked] = useState<LandscapeItem | null>(null);
+  const navigate = useNavigate();
+  const holderRef = useRef<HTMLDivElement>(null);
+  const probeRef = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
 
   useEffect(() => {
     api
@@ -176,61 +313,26 @@ export function CollectionTree({ compact = false }: { compact?: boolean }) {
       .catch(() => setError(true));
   }, []);
 
-  const spots = useMemo(() => {
-    if (!data) return { birds: [], ground: [], hidden: 0 };
-    const all = [...data.birds, ...data.ground];
-    // Se colocan en orden de descubrimiento; si un hueco queda demasiado cerca
-    // de otro, se salta (mejor dejar un hueco que montar un medallón encima).
-    const placed: { x: number; y: number; r: number; item: (typeof all)[number] }[] = [];
-    const free = (x: number, y: number, r: number) =>
-      placed.every((p) => Math.hypot(p.x - x, p.y - y) >= p.r + r + 1);
+  // Se mide el ancho REAL disponible: por debajo de 620 px (móvil) se usa la
+  // maqueta alta, que aprovecha todo el ancho de la pantalla.
+  useEffect(() => {
+    const el = probeRef.current ?? holderRef.current;
+    if (!el) return;
+    const measure = () => setWidth(el.clientWidth);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
-    const tryPlace = (cands: { x: number; y: number }[], r: number, item: (typeof all)[number]) => {
-      for (const c of cands) {
-        // Se compara con el radio VISIBLE (la imagen ocupa un poco menos que el
-        // hueco), así caben más y no se pisan.
-        const rr = r * 0.88;
-        const inside = c.x - rr > 6 && c.x + rr < W - 6 && c.y - rr > 6 && c.y + rr < H - 8;
-        if (inside && free(c.x, c.y, rr)) {
-          placed.push({ ...c, r, item });
-          return true;
-        }
-      }
-      return false;
-    };
+  const narrow = width > 0 && width < 620;
+  const layout = narrow ? TALL : WIDE;
 
-    // Aves: copa primero (huecos grandes), luego las ramas.
-    const canopy = canopySlotsBig();
-    const branches = [...onBranch(LEFT_BRANCH, 4, 46), ...onBranch(RIGHT_BRANCH, 4, 46)];
-    let birdsPlaced = 0;
-    for (const item of data.birds) {
-      if (birdsPlaced < canopy.length && tryPlace([canopy[birdsPlaced]], CANOPY_R, item)) {
-        birdsPlaced++;
-        continue;
-      }
-      if (tryPlace(branches, BRANCH_R, item)) {
-        birdsPlaced++;
-        continue;
-      }
-      if (tryPlace(canopy, CANOPY_R, item)) birdsPlaced++;
-    }
-
-    // Suelo: rejilla de hasta tres hileras, de izquierda a derecha.
-    const grid: { x: number; y: number }[] = [];
-    // 7 + 6 + 6: las hileras impares van desplazadas para que quepan más.
-    // Empiezan justo bajo el tronco (496) para no dejar un hueco muerto.
-    for (let row = 0; row < 3; row++) {
-      const cols = row === 0 ? 7 : 6;
-      for (let col = 0; col < cols; col++) {
-        grid.push({ x: 130 + ((col + 0.5) / cols) * 740, y: 496 + row * 42 });
-      }
-    }
-    for (const item of data.ground) tryPlace(grid, GROUND_R, item);
-
-    const birds = placed.filter((p) => data.birds.includes(p.item));
-    const ground = placed.filter((p) => !data.birds.includes(p.item));
-    return { birds, ground, hidden: all.length - placed.length };
-  }, [data]);
+  const spots = useMemo(
+    () => (data ? placeAll(layout, data.birds, data.ground) : { birds: [], ground: [], hidden: 0 }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data, narrow],
+  );
 
   if (error) return null;
   if (!data) return <Spinner label="Dibujando tu colección…" />;
@@ -251,15 +353,33 @@ export function CollectionTree({ compact = false }: { compact?: boolean }) {
     );
   }
 
-  const hidden = spots.hidden;
+  const open = (item: LandscapeItem) => {
+    // En el móvil se pregunta primero (la tarjeta es grande y un roce no debe
+    // cambiar de pantalla); en el escritorio, clic = ficha.
+    if (narrow) setPicked(item);
+    else navigate(`/pokedex/${item.id}`);
+  };
+
+  const { w, h } = layout;
+  const trunk = layout.trunk;
+  const gl = layout.groundLine;
 
   return (
-    <div>
+    <div ref={holderRef} className="tree-wrap">
+      {/* Se mide este hueco vacío (no el contenedor del SVG): así el ancho no
+          depende del propio dibujo y no hay bucles de medida. */}
+      <div ref={probeRef} className="tree-probe" aria-hidden="true" />
       <svg
-        viewBox={`0 0 ${W} ${H}`}
+        viewBox={`0 0 ${w} ${h}`}
+        preserveAspectRatio="xMidYMid meet"
         role="img"
-        aria-label={`Árbol con ${data.birds.length} aves y ${data.ground.length} animales en el suelo`}
-        style={{ width: "100%", height: "auto", display: "block", maxHeight: compact ? 420 : "none" }}
+        aria-label={`Árbol con ${data.birds.length} aves y ${data.ground.length} animales en el suelo. Toca una especie para abrir su ficha.`}
+        style={{
+          width: "100%",
+          display: "block",
+          height: compact ? "auto" : undefined,
+          maxHeight: compact ? 420 : undefined,
+        }}
       >
         <defs>
           <linearGradient id="trunk" x1="0" y1="0" x2="0" y2="1">
@@ -274,80 +394,86 @@ export function CollectionTree({ compact = false }: { compact?: boolean }) {
 
         {/* suelo */}
         <path
-          d={`M 40 532 Q 500 494 960 532`}
+          d={`M ${gl.x0} ${gl.y} Q ${w / 2} ${gl.y - gl.lift} ${gl.x1} ${gl.y}`}
           fill="none"
           stroke="var(--line-strong)"
           strokeWidth={3}
           strokeLinecap="round"
         />
-        <ellipse cx="500" cy="536" rx="470" ry="46" fill="url(#canopyGlow)" opacity="0.5" />
+        <ellipse
+          cx={w / 2}
+          cy={gl.y + 4}
+          rx={w * 0.47}
+          ry={46}
+          fill="url(#canopyGlow)"
+          opacity="0.5"
+        />
 
         {/* tronco y ramas: trazo orgánico, sin copiar ninguna ilustración */}
         <path
-          d={`M 493 528 C 489 452, 486 360, 492 ${BRANCH_Y + 6}`}
+          d={`M ${trunk.baseX - 3} ${trunk.baseY} C ${trunk.baseX - 7} ${trunk.baseY - 74}, ${
+            trunk.baseX - 10
+          } ${trunk.baseY - 166}, ${trunk.baseX - 4} ${trunk.topY}`}
           fill="none"
           stroke="url(#trunk)"
-          strokeWidth={38}
+          strokeWidth={trunk.width * 1.7}
           strokeLinecap="round"
           opacity={0.35}
         />
         <path
-          d={`M 496 526 C 491 452, 487 360, 492 ${BRANCH_Y + 6}`}
+          d={`M ${trunk.baseX} ${trunk.baseY - 2} C ${trunk.baseX - 5} ${trunk.baseY - 74}, ${
+            trunk.baseX - 9
+          } ${trunk.baseY - 166}, ${trunk.baseX - 4} ${trunk.topY}`}
           fill="none"
           stroke="url(#trunk)"
-          strokeWidth={22}
+          strokeWidth={trunk.width}
           strokeLinecap="round"
         />
+
         {/* las dos ramas laterales usan las MISMAS curvas que colocan las aves */}
         <path
-          d={branchPath(LEFT_BRANCH)}
+          d={branchPath(layout.left)}
           fill="none"
           stroke="url(#trunk)"
-          strokeWidth={15}
+          strokeWidth={trunk.width * 0.68}
           strokeLinecap="round"
         />
         <path
-          d={branchPath(RIGHT_BRANCH)}
+          d={branchPath(layout.right)}
           fill="none"
           stroke="url(#trunk)"
-          strokeWidth={14}
-          strokeLinecap="round"
-        />
-        <path
-          d={`M 493 ${BRANCH_Y + 40} C 470 ${BRANCH_Y + 6}, 448 ${BRANCH_Y - 12}, 424 ${BRANCH_Y - 30}`}
-          fill="none"
-          stroke="url(#trunk)"
-          strokeWidth={9}
-          strokeLinecap="round"
-        />
-        <path
-          d={`M 493 ${BRANCH_Y + 40} C 520 ${BRANCH_Y + 4}, 546 ${BRANCH_Y - 14}, 574 ${BRANCH_Y - 32}`}
-          fill="none"
-          stroke="url(#trunk)"
-          strokeWidth={9}
+          strokeWidth={trunk.width * 0.64}
           strokeLinecap="round"
         />
 
         {/* copa */}
         <ellipse
-          cx={CANOPY.cx}
-          cy={CANOPY.cy}
-          rx={CANOPY.rx + 20}
-          ry={CANOPY.ry + 18}
+          cx={layout.canopy.cx}
+          cy={layout.canopy.cy}
+          rx={layout.canopy.rx + 20}
+          ry={layout.canopy.ry + 18}
           fill="url(#canopyGlow)"
         />
 
-
-        {/* aves posadas */}
-        {spots.birds.map((p) => (
-          <g key={p.item.id} transform={`translate(${p.x} ${p.y})`}>
-            <Silhouette item={p.item} size={p.r * 2} />
-          </g>
-        ))}
-
-        {/* resto de animales, en el suelo */}
-        {spots.ground.map((p) => (
-          <g key={p.item.id} transform={`translate(${p.x} ${p.y})`}>
+        {/* especies: cada una es un enlace a su ficha (también con el dedo) */}
+        {[...spots.birds, ...spots.ground].map((p) => (
+          <g
+            key={p.item.id}
+            transform={`translate(${p.x} ${p.y})`}
+            className="tree-node"
+            role="link"
+            tabIndex={0}
+            aria-label={`Abrir la ficha de ${fullName(p.item)}`}
+            onClick={() => open(p.item)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                setPicked(p.item);
+              }
+            }}
+          >
+            {/* Área táctil algo mayor que la imagen: con el dedo se acierta. */}
+            <circle r={p.r * 1.1} fill="transparent" pointerEvents="all" />
             <Silhouette item={p.item} size={p.r * 2} />
           </g>
         ))}
@@ -357,12 +483,66 @@ export function CollectionTree({ compact = false }: { compact?: boolean }) {
         <div className="tiny" style={{ opacity: 0.85 }}>
           <strong>{data.birds.length}</strong> aves en el árbol ·{" "}
           <strong>{data.ground.length}</strong> animales en el suelo
-          {hidden > 0 && <> · y {hidden} más que no caben en el dibujo</>}
+          {spots.hidden > 0 && <> · y {spots.hidden} más que no caben en el dibujo</>}
         </div>
         <div className="row gap-10" style={{ flexWrap: "wrap" }}>
           <Legend label="punto = rareza" />
         </div>
       </div>
+
+      {/* Ficha rápida: se abre al tocar una especie en el móvil. */}
+      {picked && (
+        <div
+          className="tree-sheet-backdrop"
+          onClick={() => setPicked(null)}
+          role="presentation"
+        >
+          <div
+            className="tree-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label={fullName(picked)}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              className="btn btn-icon tree-sheet-close"
+              onClick={() => setPicked(null)}
+              aria-label="Cerrar"
+            >
+              <X size={18} />
+            </button>
+            <div className="tree-sheet-figure">
+              {picked.image_url || picked.thumb_url ? (
+                <img src={picked.image_url || picked.thumb_url || ""} alt={fullName(picked)} />
+              ) : (
+                <div className="tree-sheet-initials">{initials(picked)}</div>
+              )}
+            </div>
+            <div className="tree-sheet-name">{fullName(picked)}</div>
+            <div className="tiny" style={{ fontStyle: "italic", opacity: 0.8 }}>
+              {picked.scientific_name}
+            </div>
+            {picked.group_name && (
+              <div className="tiny" style={{ opacity: 0.75 }}>
+                {picked.group_name}
+                {picked.rarity ? ` · ${picked.rarity}` : ""}
+              </div>
+            )}
+            <div className="row gap-8" style={{ marginTop: 12, flexWrap: "wrap", justifyContent: "center" }}>
+              <button className="btn btn-ghost" onClick={() => setPicked(null)}>
+                Volver al árbol
+              </button>
+              <Link
+                to={`/pokedex/${picked.id}`}
+                className="btn btn-primary"
+                onClick={() => setPicked(null)}
+              >
+                Abrir ficha
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
