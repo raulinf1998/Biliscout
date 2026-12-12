@@ -50,6 +50,7 @@ class ImageOut(ORMModel):
     uuid: str
     species_id: int
     kind: str
+    sex: str | None = None
     filename: str
     thumb_filename: str | None = None
     mime: str
@@ -72,6 +73,8 @@ class ImageUpdate(BaseModel):
     license: str | None = None
     is_primary: bool | None = None
     kind: Literal["illustration", "personal", "additional"] | None = None
+    # En ilustraciones: macho / hembra / ambos. None = no aplica (fotos).
+    sex: Literal["macho", "hembra", "ambos"] | None = None
 
 
 # ---------------------------------------------------------------- localización

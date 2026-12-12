@@ -49,6 +49,7 @@ def store_image(
     original_name: str,
     *,
     kind: str = "personal",
+    sex: str | None = None,
     caption: str | None = None,
     author: str | None = None,
     license: str | None = None,
@@ -70,26 +71,41 @@ def store_image(
             if width * height > 80_000_000:
                 raise ImageError("Imagen demasiado grande (más de 80 megapíxeles).")
 
+            has_alpha = img.mode in ("RGBA", "LA", "PA") or (
+                img.mode == "P" and "transparency" in img.info
+            )
             ext = EXT.get(img_format, ".jpg")
+            # Una ilustración con fondo transparente se guarda TAL CUAL (PNG/WebP)
+            # para que encaje sin recuadro; pasarla a JPEG la rellenaría de negro
+            # o de blanco y perdería el recorte.
+            keep_lossless = has_alpha and ext in (".png", ".webp", ".gif")
+
             stem = uuid.uuid4().hex
             subdir = f"species/{species_id}"
             main_name = f"{subdir}/{stem}{ext}"
             thumb_name = f"{subdir}/{stem}_thumb.webp"
 
-            if img_format in ("JPEG", "WEBP") and ext in (".jpg", ".webp"):
+            if keep_lossless:
+                _save_file(data, main_name)
+                mime = f"image/{ext.lstrip('.')}"
+            elif img_format in ("JPEG", "WEBP") and ext in (".jpg", ".webp"):
                 out = img if img.mode in ("RGB", "L") else img.convert("RGB")
                 buf = io.BytesIO()
-                out.save(buf, format="JPEG" if ext == ".jpg" else "WEBP",
-                         quality=92, optimize=True)
+                out.save(
+                    buf,
+                    format="JPEG" if ext == ".jpg" else "WEBP",
+                    quality=92,
+                    optimize=True,
+                )
                 _save_file(buf.getvalue(), main_name)
                 mime = "image/jpeg" if ext == ".jpg" else "image/webp"
             else:
                 _save_file(data, main_name)
-                mime = f"image/{ext.lstrip('.').replace('jpg', 'jpeg').replace('tiff', 'tiff')}"
+                mime = f"image/{ext.lstrip('.')}"
 
             thumb = img.copy()
             thumb.thumbnail((settings.thumbnail_size, settings.thumbnail_size), Image.LANCZOS)
-            if thumb.mode not in ("RGB", "RGBA"):
+            if not has_alpha and thumb.mode not in ("RGB", "RGBA"):
                 thumb = thumb.convert("RGB")
             tbuf = io.BytesIO()
             thumb.save(tbuf, format="WEBP", quality=82, method=4)
@@ -105,6 +121,7 @@ def store_image(
     asset = ImageAsset(
         species_id=species_id,
         kind=kind,
+        sex=sex if kind == "illustration" else None,
         filename=main_name,
         thumb_filename=thumb_name,
         mime=mime,
@@ -121,7 +138,7 @@ def store_image(
     db.flush()
 
     if kind == "illustration":
-        # Solo una ilustración principal por especie.
+        _enforce_illustration_rules(db, asset)
         for other in db.execute(
             select(ImageAsset).where(
                 ImageAsset.species_id == species_id,
@@ -142,6 +159,38 @@ def store_image(
             other.is_primary = False
     db.flush()
     return asset
+
+
+MAX_ILLUSTRATIONS = 2
+
+
+def _enforce_illustration_rules(db: Session, asset: ImageAsset) -> None:
+    """Como máximo dos ilustraciones (macho y hembra) o una sola «ambos».
+
+    Si se sube una tercera sin sexo, se borra la más antigua que no sea macho ni
+    hembra: nunca se acumulan ilustraciones sin sentido.
+    """
+    same = list(
+        db.execute(
+            select(ImageAsset)
+            .where(
+                ImageAsset.species_id == asset.species_id,
+                ImageAsset.kind == "illustration",
+            )
+            .order_by(ImageAsset.id.asc())
+        ).scalars()
+    )
+    if asset.sex == "ambos":
+        for other in same:
+            if other.id != asset.id:
+                delete_image(db, other)
+        return
+    while len(same) > MAX_ILLUSTRATIONS:
+        victim = next((o for o in same if o.id != asset.id), None)
+        if victim is None:
+            break
+        delete_image(db, victim)
+        same.remove(victim)
 
 
 def delete_image(db: Session, asset: ImageAsset) -> None:
@@ -177,6 +226,13 @@ def url_for(asset: ImageAsset | None) -> tuple[str | None, str | None]:
     if not asset:
         return None, None
     return f"/media/{asset.filename}", (f"/media/{asset.thumb_filename}" if asset.thumb_filename else None)
+
+
+def illustrations(images: list[ImageAsset]) -> list[ImageAsset]:
+    """Ilustraciones en orden de presentación: macho, hembra, luego el resto."""
+    order = {"macho": 0, "hembra": 1, "ambos": 2}
+    ill = [i for i in images if i.kind == "illustration"]
+    return sorted(ill, key=lambda i: (order.get(i.sex or "", 3), i.sort_order or 0, i.id))
 
 
 def main_image(images: list[ImageAsset]) -> ImageAsset | None:

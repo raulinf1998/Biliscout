@@ -97,55 +97,64 @@ function initials(item: LandscapeItem) {
   return ((words[0]?.[0] ?? "?") + (words[1]?.[0] ?? "")).toUpperCase();
 }
 
-function Medallion({
-  item,
-  size,
-}: {
-  item: LandscapeItem;
-  size: number;
-}) {
+/**
+ * Una especie en el árbol: solo su imagen, recortada y limpia.
+ *
+ * - Sin aro, sin borde y sin fondo: si la ilustración es PNG transparente se ve
+ *   tal cual, «posada» sobre la rama.
+ * - Se recorta a un círculo que llena el hueco: antes la imagen se veía cortada
+ *   porque el medallón era pequeño y llevaba un aro grueso encima.
+ * - Si no hay imagen, se cae a las iniciales (nunca una imagen inventada).
+ */
+function Silhouette({ item, size }: { item: LandscapeItem; size: number }) {
   const [failed, setFailed] = useState(false);
-  const ring = RARITY_RING[item.rarity ?? ""] ?? "var(--line-strong)";
-  const src = item.thumb_url || item.image_url;
+  const src = item.image_url || item.thumb_url;
   const showImage = src && !failed;
+
+  if (!showImage) {
+    return (
+      <g>
+        <circle r={size / 2} fill="var(--surface-2)" opacity={0.85} />
+        <text
+          textAnchor="middle"
+          dominantBaseline="central"
+          fontSize={size * 0.34}
+          fontWeight={600}
+          fill="var(--ink-3)"
+          style={{ fontFamily: "var(--serif, Georgia, serif)" }}
+        >
+          {initials(item)}
+        </text>
+        <title>{item.name_es || item.scientific_name}</title>
+      </g>
+    );
+  }
 
   return (
     <g>
-      <circle r={size / 2 + 3} fill="var(--card)" stroke={ring} strokeWidth={2.5} />
-      {showImage ? (
-        <image
-          href={src as string}
-          x={-size / 2}
-          y={-size / 2}
-          width={size}
-          height={size}
-          preserveAspectRatio="xMidYMid slice"
-          clipPath="circle(50%)"
-          onError={() => setFailed(true)}
-          style={{ transition: "transform 160ms ease" }}
+      <title>{`${item.name_es || item.scientific_name}${item.rarity ? ` · ${item.rarity}` : ""}`}</title>
+      {/* Sombra suave bajo la imagen: da profundidad sin dibujar un aro. */}
+      <ellipse cy={size / 2 - 2} rx={size * 0.32} ry={3} fill="var(--ink-4)" opacity={0.12} />
+      {item.rarity && (
+        <circle
+          cx={size * 0.34}
+          cy={size * 0.34}
+          r={3.2}
+          fill={RARITY_RING[item.rarity] ?? "var(--ink-4)"}
+          stroke="var(--card)"
+          strokeWidth={1.2}
         />
-      ) : (
-        <>
-          <circle r={size / 2} fill="var(--surface-2)" />
-          <text
-            textAnchor="middle"
-            dominantBaseline="central"
-            fontSize={size * 0.36}
-            fontWeight={600}
-            fill="var(--ink-3)"
-            style={{ fontFamily: "var(--serif, Georgia, serif)" }}
-          >
-            {initials(item)}
-          </text>
-        </>
       )}
-      {/* La ilustración lleva un aro doble para distinguirla de una foto. */}
-      {item.is_illustration && showImage && (
-        <circle r={size / 2 - 1} fill="none" stroke="var(--card)" strokeWidth={2} opacity={0.9} />
-      )}
-      <title>
-        {`${item.name_es || item.scientific_name}${item.rarity ? ` · ${item.rarity}` : ""}`}
-      </title>
+      <image
+        href={src as string}
+        x={-size / 2}
+        y={-size / 2}
+        width={size}
+        height={size}
+        preserveAspectRatio="xMidYMid meet"
+        clipPath="circle(48%)"
+        onError={() => setFailed(true)}
+      />
     </g>
   );
 }
@@ -334,14 +343,14 @@ export function CollectionTree({ compact = false }: { compact?: boolean }) {
         {/* aves posadas */}
         {spots.birds.map((p) => (
           <g key={p.item.id} transform={`translate(${p.x} ${p.y})`}>
-            <Medallion item={p.item} size={p.r * 2} />
+            <Silhouette item={p.item} size={p.r * 2} />
           </g>
         ))}
 
         {/* resto de animales, en el suelo */}
         {spots.ground.map((p) => (
           <g key={p.item.id} transform={`translate(${p.x} ${p.y})`}>
-            <Medallion item={p.item} size={p.r * 2} />
+            <Silhouette item={p.item} size={p.r * 2} />
           </g>
         ))}
       </svg>
@@ -353,39 +362,24 @@ export function CollectionTree({ compact = false }: { compact?: boolean }) {
           {hidden > 0 && <> · y {hidden} más que no caben en el dibujo</>}
         </div>
         <div className="row gap-10" style={{ flexWrap: "wrap" }}>
-          <Legend swatch="ring" label="aro de color = rareza" />
-          <Legend swatch="double" label="aro doble = ilustración" />
+          <Legend label="punto = rareza" />
         </div>
       </div>
     </div>
   );
 }
 
-function Legend({ swatch, label }: { swatch: "ring" | "double"; label: string }) {
+function Legend({ label }: { label: string }) {
   return (
     <span className="row gap-6 tiny" style={{ opacity: 0.8 }}>
-      {swatch === "ring" ? (
-        <span
-          style={{
-            width: 12,
-            height: 12,
-            borderRadius: "50%",
-            border: "2.5px solid #c89b3c",
-            display: "inline-block",
-          }}
-        />
-      ) : (
-        <span
-          style={{
-            width: 12,
-            height: 12,
-            borderRadius: "50%",
-            border: "2px solid var(--ink-4)",
-            boxShadow: "inset 0 0 0 2px var(--card)",
-            display: "inline-block",
-          }}
-        />
-      )}
+      <span className="row gap-2">
+        {["#7d9a6a", "#c89b3c", "#b0503f"].map((c) => (
+          <span
+            key={c}
+            style={{ width: 7, height: 7, borderRadius: "50%", background: c, display: "inline-block" }}
+          />
+        ))}
+      </span>
       {label}
     </span>
   );

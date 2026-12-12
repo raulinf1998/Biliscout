@@ -90,7 +90,17 @@ def _detail(db: Session, species: Species) -> SpeciesDetail:
         conservation_source=species.conservation_source,
         conservation_updated_at=species.conservation_updated_at,
         images=[
-            ImageOutFactory(a) for a in sorted(images, key=lambda i: (i.kind != "illustration", not i.is_primary, i.sort_order, i.id))
+            ImageOutFactory(a)
+            for a in sorted(
+                images,
+                key=lambda i: (
+                    # Ilustraciones primero, macho antes que hembra.
+                    i.kind != "illustration",
+                    {"macho": 0, "hembra": 1, "ambos": 2}.get(i.sex or "", 3),
+                    i.sort_order,
+                    i.id,
+                ),
+            )
         ],
         discoveries=[
             DiscoveryOut.model_validate(d) for d in sorted(species.discoveries, key=lambda d: d.discovered_on, reverse=True)

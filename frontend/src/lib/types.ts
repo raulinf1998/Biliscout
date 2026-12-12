@@ -5,6 +5,8 @@ export interface ImageAsset {
   uuid: string;
   species_id: number;
   kind: "illustration" | "personal" | "additional";
+  /** Solo ilustraciones: macho | hembra | ambos | null */
+  sex?: "macho" | "hembra" | "ambos" | null;
   filename: string;
   thumb_filename: string | null;
   mime: string;

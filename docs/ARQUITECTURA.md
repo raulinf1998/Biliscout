@@ -95,6 +95,19 @@ encargo pide evitar.
 
 ## 5. Imágenes
 
+Subida: **un solo lugar** (`ImageManager`), varias imágenes a la vez o desde la
+cámara, con marcador por archivo («ilustración» o «mi foto») y, en las
+ilustraciones, macho / hembra / ambos.
+
+- `POST /api/species/{id}/images/bulk` guarda el lote y devuelve el resultado de
+  cada archivo: un archivo dañado no pierde los demás.
+- Progreso real con `XMLHttpRequest` (fetch no informa del avance).
+- Un PNG/WebP con transparencia se guarda **sin convertir**, para que se vea sin
+  fondo; antes pasaba a JPEG y se rellenaba de negro.
+- Máximo **dos ilustraciones** por especie (macho y hembra). «Ambos» sustituye a
+  las demás. Las fotos son ilimitadas.
+- La ficha muestra una ilustración en grande, o las dos lado a lado etiquetadas.
+
 - Validación con Pillow (no por extensión): un `.png` corrupto se rechaza.
 - EXIF se respeta al orientar (`exif_transpose`) y se descarta al recomprimir: evita
   fotos giradas y elimina metadatos sensibles (GPS) sin pedirlo.
@@ -142,7 +155,9 @@ Reglas de colocación:
   o se sale del lienzo, se salta. **Nunca se solapan los medallones**, aunque
   eso deje algún hueco libre. Capacidad ~38 animales; el resto se cuenta en el
   pie («y N más que no caben»).
-- El aro de cada medallón indica la rareza; el aro doble, que es ilustración.
+No hay aros ni bordes: la imagen se recorta en círculo y, si es PNG con
+transparencia, se ve «posada» sin fondo. Un punto de color en la esquina indica
+la rareza (con leyenda debajo). Si falta la imagen, iniciales.
 
 Lo vigila `src/__tests__/collection-tree.test.ts` (replica la geometría y
 comprueba solapamientos para 0–24 aves y 0–24 animales de suelo).

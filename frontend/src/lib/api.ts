@@ -13,7 +13,7 @@ export class ApiError extends Error {
   status: number;
   detail: unknown;
   offline: boolean;
-  constructor(message: string, status: number, detail?: unknown, offline = false) {
+  constructor(message: string, status: number, offline = false, detail?: unknown) {
     super(message);
     this.status = status;
     this.detail = detail;
@@ -59,7 +59,7 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
         (detail as any)?.detail ||
         (typeof detail === "string" ? detail : null) ||
         `Error ${res.status}`;
-      throw new ApiError(String(msg), res.status, detail);
+      throw new ApiError(String(msg), res.status, false, detail);
     }
     if (res.status === 204) return undefined as T;
     const data = (await res.json()) as T;
@@ -75,7 +75,6 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
     throw new ApiError(
       "Sin conexión con el servidor. Los datos guardados siguen disponibles offline.",
       0,
-      null,
       true,
     );
   }
@@ -90,6 +89,51 @@ export const api = {
 
   upload: <T>(path: string, formData: FormData) =>
     request<T>(path, { method: "POST", formData }),
+
+  /**
+   * Subida con progreso real (fetch no informa del avance del envío).
+   * Devuelve el JSON del servidor o lanza ApiError con un motivo legible.
+   */
+  uploadWithProgress: <T>(
+    path: string,
+    formData: FormData,
+    onProgress?: (percent: number) => void,
+  ) =>
+    new Promise<T>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `${BASE}${path}`);
+      const token = authHeaders().Authorization;
+      if (token) xhr.setRequestHeader("Authorization", token);
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && onProgress) {
+          onProgress(Math.round((e.loaded / e.total) * 100));
+        }
+      };
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            resolve(JSON.parse(xhr.responseText) as T);
+          } catch {
+            reject(new ApiError("Respuesta inesperada del servidor", xhr.status));
+          }
+          return;
+        }
+        let message = `Error ${xhr.status}`;
+        try {
+          const body = JSON.parse(xhr.responseText);
+          if (typeof body.detail === "string") message = body.detail;
+        } catch {
+          /* respuesta sin JSON: se queda el código */
+        }
+        if (xhr.status === 413) message = "El archivo es demasiado grande para el servidor.";
+        reject(new ApiError(message, xhr.status));
+      };
+      xhr.onerror = () =>
+        reject(new ApiError("Sin conexión con el servidor al subir la imagen.", 0, true));
+      xhr.ontimeout = () => reject(new ApiError("La subida tardó demasiado.", 0, true));
+      xhr.timeout = 180000;
+      xhr.send(formData);
+    }),
 
   /** Descarga un blob autenticado (exportaciones, backups). */
   download: async (path: string, filename: string) => {

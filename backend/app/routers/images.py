@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import logging
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
@@ -12,6 +14,7 @@ from ..schemas import ImageOut, ImageUpdate
 from ..services import images as svc
 
 router = APIRouter(prefix="/api", tags=["images"])
+log = logging.getLogger("biliscout.images_api")
 
 
 def _with_urls(asset: ImageAsset) -> ImageOut:
@@ -29,6 +32,7 @@ async def upload_image(
     author: str | None = Form(None),
     license: str | None = Form(None),
     is_primary: bool = Form(False),
+    sex: str | None = Form(None),
     db: Session = Depends(get_db),
 ):
     species = db.get(Species, species_id)
@@ -36,6 +40,9 @@ async def upload_image(
         raise HTTPException(404, "Especie no encontrada")
     if kind not in ("illustration", "personal", "additional"):
         raise HTTPException(422, "Tipo de imagen no válido")
+    if sex not in (None, "", "macho", "hembra", "ambos"):
+        raise HTTPException(422, "Sexo no válido: usa macho, hembra o ambos")
+    sex = sex or None
 
     data = await file.read()
     if len(data) > settings.max_image_mb * 1024 * 1024:
@@ -43,13 +50,75 @@ async def upload_image(
     try:
         asset = svc.store_image(
             db, species_id, data, file.filename or "imagen",
-            kind=kind, caption=caption, author=author, license=license  ,
+            kind=kind, sex=sex, caption=caption, author=author, license=license,
             is_primary=is_primary,
         )
     except svc.ImageError as exc:
         raise HTTPException(422, str(exc)) from exc
     db.commit()
     return _with_urls(asset)
+
+
+@router.post("/species/{species_id}/images/bulk")
+async def upload_many(
+    species_id: int,
+    files: list[UploadFile] = File(...),
+    kind: str = Form("personal"),
+    sex: str | None = Form(None),
+    db: Session = Depends(get_db),
+):
+    """Sube varias imágenes de una vez.
+
+    Devuelve 207 como máximo, con el resultado de CADA archivo: así una foto
+    dañada no impide que se guarden las demás (antes se perdía todo el lote).
+    """
+    species = db.get(Species, species_id)
+    if not species:
+        raise HTTPException(404, "Especie no encontrada")
+    if kind not in ("illustration", "personal", "additional"):
+        raise HTTPException(422, "Tipo de imagen no válido")
+    if sex not in (None, "", "macho", "hembra", "ambos"):
+        raise HTTPException(422, "Sexo no válido: usa macho, hembra o ambos")
+    if not files:
+        raise HTTPException(422, "No se ha enviado ninguna imagen")
+    if len(files) > 40:
+        raise HTTPException(422, "Demasiadas imágenes de golpe (máximo 40)")
+
+    results = []
+    for up in files:
+        name = up.filename or "imagen"
+        try:
+            data = await up.read()
+            if not data:
+                raise svc.ImageError("El archivo está vacío.")
+            if len(data) > settings.max_image_mb * 1024 * 1024:
+                raise svc.ImageError(f"Supera el límite de {settings.max_image_mb} MB.")
+            asset = svc.store_image(
+                db,
+                species_id,
+                data,
+                name,
+                kind=kind,
+                sex=sex or None,
+                is_primary=False,
+            )
+            db.flush()
+            results.append({"filename": name, "ok": True, "id": asset.id})
+        except svc.ImageError as exc:
+            results.append({"filename": name, "ok": False, "error": str(exc)})
+        except Exception:  # noqa: BLE001 - un archivo roto no debe tumbar el lote
+            log.exception("fallo subiendo %s", name)
+            db.rollback()
+            results.append(
+                {"filename": name, "ok": False, "error": "No se pudo procesar la imagen."}
+            )
+    db.commit()
+    saved = sum(1 for r in results if r["ok"])
+    return {
+        "saved": saved,
+        "failed": len(results) - saved,
+        "results": results,
+    }
 
 
 @router.get("/species/{species_id}/images", response_model=list[ImageOut])
@@ -69,11 +138,14 @@ def update_image(image_id: int, payload: ImageUpdate, db: Session = Depends(get_
     if not asset:
         raise HTTPException(404, "Imagen no encontrada")
     data = payload.model_dump(exclude_unset=True)
+    if "sex" in data and asset.kind != "illustration":
+        raise HTTPException(422, "El sexo solo se aplica a las ilustraciones")
+    for key, value in data.items():
+        if key == "is_primary":
+            continue
+        setattr(asset, key, value)
     if data.get("is_primary"):
         svc.set_primary(db, asset)
-        data.pop("is_primary")
-    for key, value in data.items():
-        setattr(asset, key, value)
     db.commit()
     return _with_urls(asset)
 

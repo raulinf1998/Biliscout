@@ -16,7 +16,7 @@ import { MapContainer, TileLayer, GeoJSON } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { DiscoveryForm } from "../components/DiscoveryForm";
-import { ImageUploader } from "../components/ImageUploader";
+import { ImageManager } from "../components/ImageManager";
 import { SpeciesEditForm } from "../components/SpeciesEditForm";
 
 const DIST_LABELS: Record<string, string> = {
@@ -76,10 +76,12 @@ export function SpeciesPage() {
     );
   if (!species) return <Spinner label="Abriendo la ficha…" />;
 
-  const illustration = species.images.find((i) => i.kind === "illustration");
+  // Puede haber hasta dos ilustraciones: macho y hembra. Se muestran juntas.
+  // Las fotos pueden tener un índice activo (galería de la pestaña «Fotos»).
+  const illustrations = species.images.filter((i) => i.kind === "illustration");
   const photos = species.images.filter((i) => i.kind !== "illustration");
   const mainPhoto = photos.find((p) => p.is_primary) ?? photos[0];
-  const activeImage = tab === "ilustracion" ? illustration : mainPhoto;
+
   const cons = species.conservation_status ? CONSERVATION_LABELS[species.conservation_status] : null;
 
   const filledSections = SECTION_META.filter((s) => (species as any)[s.key]);
@@ -288,40 +290,78 @@ export function SpeciesPage() {
               </div>
             </div>
 
-            <div
-              style={{
-                flex: 1, display: "grid", placeItems: "center", padding: "10px 24px 18px",
-                cursor: activeImage ? "zoom-in" : "default", minHeight: 280,
-              }}
-              onClick={() => activeImage && setLightbox(activeImage.url ?? null)}
-            >
-              {activeImage ? (
+            {tab === "ilustracion" && illustrations.length > 0 ? (
+              <div
+                style={{
+                  flex: 1,
+                  display: "grid",
+                  gridTemplateColumns: illustrations.length > 1 ? "1fr 1fr" : "1fr",
+                  gap: illustrations.length > 1 ? 12 : 0,
+                  alignItems: "center",
+                  padding: "10px 24px 18px",
+                  minHeight: 280,
+                }}
+              >
+                {illustrations.map((img) => (
+                  <figure
+                    key={img.id}
+                    style={{ margin: 0, display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}
+                  >
+                    <img
+                      src={img.url || ""}
+                      alt={`${species.name_es || species.scientific_name}${img.sex ? ` (${img.sex})` : ""}`}
+                      onClick={() => setLightbox(img.url ?? null)}
+                      style={{
+                        maxWidth: "100%",
+                        maxHeight: illustrations.length > 1 ? 300 : 370,
+                        objectFit: "contain",
+                        filter: "drop-shadow(0 18px 32px rgba(40,50,35,.20))",
+                        cursor: "zoom-in",
+                      }}
+                    />
+                    {img.sex && (
+                      <figcaption className="tiny" style={{ letterSpacing: "0.08em", textTransform: "uppercase" }}>
+                        {img.sex}
+                      </figcaption>
+                    )}
+                  </figure>
+                ))}
+              </div>
+            ) : tab === "fotos" && mainPhoto ? (
+              <div
+                style={{ flex: 1, display: "grid", placeItems: "center", padding: "10px 24px 18px", minHeight: 280, cursor: "zoom-in" }}
+                onClick={() => setLightbox(mainPhoto.url ?? null)}
+              >
                 <img
-                  src={activeImage.url || ""}
+                  src={mainPhoto.url || ""}
                   alt={species.name_es || species.scientific_name}
-                  style={{
-                    maxWidth: "100%", maxHeight: 370, objectFit: "contain",
-                    filter: "drop-shadow(0 18px 32px rgba(40,50,35,.18))",
-                    borderRadius: 6,
-                  }}
+                  style={{ maxWidth: "100%", maxHeight: 370, objectFit: "contain", borderRadius: 10 }}
                 />
-              ) : (
+              </div>
+            ) : (
+              <div
+                style={{ flex: 1, display: "grid", placeItems: "center", padding: "10px 24px 18px", minHeight: 280 }}
+              >
                 <div className="stack gap-12" style={{ alignItems: "center", textAlign: "center", color: "var(--ink-4)" }}>
                   <div style={{ width: 84, height: 84, borderRadius: "50%", background: "var(--surface-2)", display: "grid", placeItems: "center" }}>
                     <ImagePlus size={30} strokeWidth={1.4} />
                   </div>
                   <div>
-                    <div className="serif" style={{ fontSize: 17, color: "var(--ink-2)" }}>Sin ilustración todavía</div>
-                    <p style={{ fontSize: 12, maxWidth: 230, marginTop: 4 }}>
-                      Sube la ilustración científica de esta especie. Es la imagen principal de la ficha.
+                    <div className="serif" style={{ fontSize: 17, color: "var(--ink-2)" }}>
+                      {tab === "fotos" ? "Aún no hay fotos" : "Sin ilustración todavía"}
+                    </div>
+                    <p style={{ fontSize: 12, maxWidth: 250, marginTop: 4 }}>
+                      {tab === "fotos"
+                        ? "Sube tus fotos del avistamiento; se muestran en la galería."
+                        : "Sube la ilustración científica. Puedes poner dos (macho y hembra) y se verán juntas."}
                     </p>
                   </div>
                   <button className="btn btn-primary btn-sm" onClick={(e) => { e.stopPropagation(); setShowUpload(true); }}>
-                    <Plus size={14} /> Subir ilustración
+                    <Plus size={14} /> Añadir imágenes
                   </button>
                 </div>
-              )}
-            </div>
+              </div>
+            )}
 
             {photos.length > 0 && tab === "ilustracion" && (
               <div className="row gap-8" style={{ padding: "0 20px 18px", flexWrap: "wrap" }}>
@@ -689,13 +729,12 @@ export function SpeciesPage() {
         species={species}
         onSaved={load}
       />
-      <ImageUploader
+      <ImageManager
         open={showUpload}
         onClose={() => setShowUpload(false)}
         speciesId={species.id}
-        hasIllustration={!!illustration}
-        onUploaded={load}
         images={species.images}
+        onChanged={load}
       />
       <RarityEditor
         open={showRarity}
