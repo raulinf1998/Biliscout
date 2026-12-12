@@ -35,6 +35,11 @@ log = logging.getLogger("biliscout")
 def bootstrap() -> None:
     """Crea tablas, grupos animales y logros base (idempotente)."""
     Base.metadata.create_all(bind=engine)
+    # Las tablas nuevas las crea create_all, pero las COLUMNAS nuevas hay que
+    # añadirlas a mano o una actualización sobre datos existentes rompería.
+    from .db_migrate import apply_light_migrations
+
+    apply_light_migrations(engine)
     db = SessionLocal()
     try:
         from .models import AnimalGroup

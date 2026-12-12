@@ -493,6 +493,17 @@ Recomendaciones:
 
 Tras cambiar `.env`: `docker compose up -d` (recrea solo lo necesario).
 
+### 9.2 Actualizar sin perder datos
+
+```bash
+cd /opt/biliscout && git pull && docker compose up -d --build
+```
+
+Las columnas nuevas se añaden solas al arrancar (`app/db_migrate.py`): añade
+columnas opcionales a tablas existentes, nunca renombra ni borra. Si una
+actualización fallara antes de arrancar, la copia de `docker compose logs
+backend` indica qué tabla; **no** hace falta `down -v` (eso borraría la base).
+
 ### 9.1 Clave de eBird paso a paso
 
 eBird (Cornell Lab) es la fuente principal para aves: taxonomía, nombres en

@@ -53,7 +53,7 @@ class ImageOut(ORMModel):
     sex: str | None = None
     filename: str
     thumb_filename: str | None = None
-    mime: str
+    mime: str = "image/jpeg"
     width: int | None = None
     height: int | None = None
     size_bytes: int | None = None

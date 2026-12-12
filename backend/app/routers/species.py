@@ -125,6 +125,9 @@ def ImageOutFactory(asset: ImageAsset):
     from ..schemas import ImageOut
 
     out = ImageOut.model_validate(asset)
+    # Filas antiguas pueden traer nulos en columnas con valor por defecto; una
+    # imagen mal formada nunca debe tumbar la ficha entera (era un 500).
+    out.mime = asset.mime or "image/jpeg"
     out.url, out.thumb_url = images_service.url_for(asset)
     return out
 
