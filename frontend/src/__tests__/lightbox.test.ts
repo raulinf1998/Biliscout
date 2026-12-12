@@ -41,3 +41,38 @@ describe("visor de imágenes", () => {
     expect(ui).toContain('document.body.style.overflow = "hidden"');
   });
 });
+
+describe("nada se guarda en el navegador", () => {
+  const offline = readFileSync(join(SRC, "lib", "offline.ts"), "utf8");
+  const vite = readFileSync(join(SRC, "..", "vite.config.ts"), "utf8");
+  const settings = readFileSync(join(SRC, "pages", "SettingsPage.tsx"), "utf8");
+
+  it("la caché vive en memoria, no en IndexedDB", () => {
+    expect(offline).not.toMatch(/new Dexie|indexedDB\.open|db\.cache\.put/);
+    expect(offline).toMatch(/const memory = new Map/);
+    // Y se borra lo que dejaran versiones anteriores.
+    expect(offline).toContain("wipeBrowserStorage");
+    expect(offline).toContain("deleteDatabase");
+  });
+
+  it("el service worker no cachea la API ni las fotos", () => {
+    expect(vite).toContain('handler: "NetworkOnly"');
+    expect(vite).not.toContain("biliscout-media");
+    expect(vite).not.toContain("NetworkFirst\",\n            options: {\n              cacheName: \"biliscout-api\"");
+  });
+
+  it("Ajustes lo explica y permite limpiar el navegador", () => {
+    expect(settings).toContain("Todo se guarda en tu servidor");
+    expect(settings).toContain("Limpiar este navegador");
+  });
+});
+
+describe("ficha: sin texto de más junto a la ilustración", () => {
+  const detail = readFileSync(join(SRC, "pages", "SpeciesDetail.tsx"), "utf8");
+
+  it("no aparece «principal» ni «en árbol y Pokédex»", () => {
+    expect(detail).not.toContain(">principal<");
+    expect(detail).not.toContain("en árbol y Pokédex");
+    expect(detail).not.toContain("Usar esta<");
+  });
+});

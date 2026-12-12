@@ -343,18 +343,19 @@ export function SpeciesPage() {
                         // tal cual (sin forzar mayúsculas ni «AMBOS»).
                         <span style={{ letterSpacing: "0.04em", fontWeight: 600 }}>{img.sex}</span>
                       )}
-                      {img.is_primary && <span className="badge" style={{ fontSize: 9.5 }}>principal</span>}
+
                       {illustrations.length > 1 && !img.is_primary && (
                         <button
                           className="chip"
                           style={{ fontSize: 10 }}
+                          aria-label="Usar esta ilustración en el árbol y en la Pokédex"
                           title="Usar esta ilustración en el árbol y en la Pokédex"
                           onClick={async () => {
                             await api.post(`/api/images/${img.id}/primary`);
                             load();
                           }}
                         >
-                          <Star size={10} /> Usar esta
+                          <Star size={10} />
                         </button>
                       )}
                     </figcaption>

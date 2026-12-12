@@ -13,7 +13,7 @@ justificar las decisiones y no sobrecomplicar.
 | Estilos | CSS propio con variables | Sin dependencias de framework: control total del look naturalista, tema claro/oscuro con una sola variable, menos peso y menos roturas. |
 | Estado de datos | hooks + cliente `fetch` propio | Para una app de un usuario no hace falta Redux/React Query; el cliente ya gestiona caché offline. |
 | Mapas | Leaflet + OpenStreetMap | Requisito. Sin clave ni cuota de proveedor. |
-| Offline | Workbox (SW) + Dexie (IndexedDB) | Servicio de caché de assets + cola persistente de escritura. |
+| Offline | Service worker + caché en memoria | Solo la carcasa de la app (HTML/JS/CSS) se cachea; la API y las fotos, nunca. |
 | Backend | FastAPI + SQLAlchemy 2 + Pydantic | Tipado, validación y documentación automática (`/docs`). |
 | BD | PostgreSQL 16 | Requisito. JSONB útil para geometría y evidencias. |
 | Imágenes | Pillow | Redimensionado y miniaturas sin servicios externos. |
@@ -73,13 +73,20 @@ efectiva = round(regional_idx · 0.65 + global_idx · 0.35)
 
 ---
 
-## 4. Offline: tres capas y una regla
+## 4. Offline: nada en el navegador
+
+Decisión del usuario: **todo se guarda en el servidor**. Las fotos, las
+ilustraciones y las fichas viven en el servidor; el navegador no guarda copia de
+nada.
 
 | Capa | Qué resuelve |
 |---|---|
-| Service worker | La app carga sin red; teselas e imágenes ya vistas también. |
-| `api.ts` | Si `fetch` falla, devuelve la copia de IndexedDB. |
-| Outbox | Si la escritura falla por red, se persiste y se reintenta. |
+| Service worker | Cachea **solo la carcasa** (HTML/JS/CSS) para que la app abra. `NetworkOnly` para `/api` y `/media`: ni respuestas ni fotos quedan en el navegador. |
+| `api.ts` | Caché de las respuestas GET **en memoria** (se pierde al recargar). Si no hay red, avisa; no sirve datos viejos. |
+| Cola de cambios | En memoria: si se va la red, el cambio pendiente se reintenta mientras la pestaña siga abierta. |
+
+Al arrancar se **borran** los restos de versiones anteriores (IndexedDB «biliscout»
+y cachés del service worker): `wipeBrowserStorage()` en `main.tsx`.
 
 **Regla:** toda operación offline lleva `operation_id`. El servidor la guarda en
 `sync_queue` y responde `duplicate` si la repite. Sin esto, un reintento tras un corte a
@@ -90,6 +97,26 @@ encargo pide evitar.
 - *Sincronización local → servidor*: automática, con cola.
 - *Actualización de APIs externas*: **manual** (botón «Actualizar datos» en cada ficha).
   Así una API lenta o caída nunca bloquea el registro de un descubrimiento.
+
+---
+
+## 4 bis. Copias de seguridad
+
+Una sola pieza: `services/backup.py`. Una copia es **un `.zip`** con
+`manifest.json`, `data.json` y `media/…` (las fotos con su ruta). Sustituye a
+los dos archivos sueltos de antes (JSON + ZIP de imágenes), que había que juntar
+a mano y no se podían importar.
+
+- **Automática:** `services/scheduler.py` arranca con la app y, cada hora,
+  comprueba si toca la copia del día (idempotente: si ya existe la de hoy, no
+  hace otra). Hora: `AUTO_BACKUP_HOUR_UTC`. Rotación: `BACKUP_KEEP_DAYS`.
+- **Manual:** `POST /api/backup` (crear), `GET /api/backup/latest` (descargar),
+  `POST /api/backup/import` (restaurar subiendo el archivo).
+- **Importar nunca borra:** especies, descubrimientos e imágenes se insertan o
+  actualizan por UUID; los ficheros que faltan se reponen en `media_dir` (sin
+  sobrescribir y sin aceptar rutas con `..`).
+- En la interfaz: Ajustes → Copias de seguridad (crear, descargar, importar y
+  ver la última).
 
 ---
 

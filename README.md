@@ -64,7 +64,7 @@ navegador (PWA)
 ┌──────────────────────┐        ┌──────────────────────┐        ┌──────────────┐
 │  frontend (nginx)    │  /api  │  backend (FastAPI)   │  SQL   │ PostgreSQL16 │
 │  React 19 + Vite     │───────▶│  SQLAlchemy 2        │───────▶│              │
-│  PWA + IndexedDB     │  /media│  Pillow (imágenes)   │        └──────────────┘
+│  PWA (solo carcasa) │  /media│  Pillow (imágenes)   │        └──────────────┘
 └──────────────────────┘        │  httpx (APIs ext.)   │        ┌──────────────┐
                                 └──────────┬───────────┘        │ ./data/media │
                                            │ HTTPS opcional     │ (volumen)    │
@@ -173,19 +173,36 @@ Un único puerto publicado (`8080`). nginx sirve la PWA y hace de proxy inverso,
 - Álbum visual ordenable y filtrable.
 - Estadísticas por año, mes, grupo, familia, país y rareza.
 
-### Offline (PWA)
-Tres capas independientes:
-1. **Service worker** (Workbox): precachea la app, `NetworkFirst` para la API,
-   `CacheFirst` para `/media` y teselas de OpenStreetMap ya visitadas.
-2. **IndexedDB** (Dexie): caché de respuestas y **outbox** persistente.
-3. **Cola de sincronización idempotente**: cada operación lleva `operation_id`; el
-   servidor la registra en `sync_queue`, así que reenviar nunca duplica registros.
+### Almacenamiento: todo en el servidor
+El usuario lo pidió explícito: **nada se guarda en el explorador**. Por eso:
+1. **Service worker** (Workbox): solo cachea la carcasa de la app (HTML/JS/CSS)
+   para que abra sin red. Para `/api` y `/media` usa `NetworkOnly`: ni las
+   respuestas ni las fotos se guardan en el navegador.
+2. **Sin IndexedDB**: la caché de respuestas vive en memoria y se pierde al
+   recargar. Al arrancar se borra cualquier resto de versiones anteriores.
+3. **Cola de cambios en memoria**: si se va la red, el cambio se reintenta
+   mientras la pestaña siga abierta; las fotos requieren conexión y se avisa.
 
-Si no hay cobertura, registrar un descubrimiento **no bloquea**: se guarda en cola y se
-avisa claramente. La sincronización se reintenta al volver la red, cada 45 s y al
-recuperar el foco.
+> Las **imágenes** viven en `./data/media` del servidor: nunca en el móvil.
 
-> Las **imágenes** sí requieren el servidor: se avisa explícitamente en la UI.
+### Copia de seguridad diaria (un archivo reimportable)
+Una vez al día el propio backend crea **un único `.zip`** con todo:
+
+```
+biliscout-<fecha>.zip
+├── manifest.json   versión y recuento
+├── data.json       especies, descubrimientos, listas, imágenes y ajustes
+└── media/…         todas las fotos e ilustraciones
+```
+
+- Se guarda en el volumen `./data/backups` y se conservan 30 días
+  (`BACKUP_KEEP_DAYS`). Hora y activación: `AUTO_BACKUP_ENABLED`,
+  `AUTO_BACKUP_HOUR_UTC` (por defecto 03:00 UTC).
+- **Importable desde la propia app**: Ajustes → *Importar una copia*. Restaura
+  sin borrar nada: añade o actualiza por UUID. También se puede descargar y
+  subir desde otro dispositivo.
+- API: `GET /api/backup`, `POST /api/backup`, `GET /api/backup/latest`,
+  `POST /api/backup/import`.
 
 ---
 

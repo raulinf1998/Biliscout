@@ -6,7 +6,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -24,6 +24,7 @@ from ..models import (
     TargetListSpecies,
 )
 from ..schemas import ExportPayload
+from ..services import backup as backup_service
 
 router = APIRouter(prefix="/api", tags=["settings"])
 
@@ -217,6 +218,80 @@ def export_data(db: Session = Depends(get_db)):
     path = out_dir / f"biliscout-export-{stamp}.json"
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     return FileResponse(path, media_type="application/json", filename=path.name)
+
+
+# ------------------------------------------------------ copias reimportables
+@router.get("/backup")
+def backup_status(db: Session = Depends(get_db)):
+    """Qué copias hay en el servidor y cuál es la última."""
+    items = backup_service.list_backups()
+    return {
+        "backup_dir": str(settings.backup_dir),
+        "count": len(items),
+        "latest": items[0] if items else None,
+        "backups": items,
+        "automatic": _auto_backup_state(),
+    }
+
+
+@router.post("/backup", status_code=201)
+def backup_now(db: Session = Depends(get_db)):
+    """Crea una copia al momento (un solo .zip con datos e imágenes)."""
+    path = backup_service.create_backup(db)
+    return {
+        "name": path.name,
+        "path": str(path),
+        "size_bytes": path.stat().st_size,
+        "download": f"/api/backup/{path.name}",
+    }
+
+
+@router.get("/backup/latest")
+def backup_latest_download():
+    """Descarga la copia más reciente (o 404 si aún no hay ninguna)."""
+    path = backup_service.latest_backup()
+    if path is None:
+        raise HTTPException(404, "Todavía no hay ninguna copia de seguridad")
+    return FileResponse(path, media_type="application/zip", filename=path.name)
+
+
+@router.get("/backup/{name}")
+def backup_download(name: str):
+    """Descarga una copia concreta. Nunca sale de `backup_dir`."""
+    safe = Path(name).name
+    path = Path(settings.backup_dir) / safe
+    if not path.is_file() or not safe.startswith("biliscout-") or not safe.endswith(".zip"):
+        raise HTTPException(404, "Copia no encontrada")
+    return FileResponse(path, media_type="application/zip", filename=safe)
+
+
+@router.post("/backup/import")
+async def backup_import(file: UploadFile = File(...), db: Session = Depends(get_db)):
+    """Restaura una copia subida desde el navegador, sin borrar nada."""
+    data = await file.read()
+    if not data:
+        raise HTTPException(422, "El archivo está vacío")
+    if len(data) > 2 * 1024 * 1024 * 1024:
+        raise HTTPException(413, "La copia supera 2 GB")
+    tmp_dir = Path(settings.data_dir) / "tmp"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    tmp = tmp_dir / f"import-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}.zip"
+    tmp.write_bytes(data)
+    try:
+        report = backup_service.import_backup(db, tmp)
+    except backup_service.BackupError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    finally:
+        tmp.unlink(missing_ok=True)
+    return {"ok": True, "report": report}
+
+
+def _auto_backup_state() -> dict:
+    return {
+        "enabled": settings.auto_backup_enabled,
+        "keep_days": settings.backup_keep_days,
+        "hour_utc": settings.auto_backup_hour_utc,
+    }
 
 
 @router.get("/backup/images")

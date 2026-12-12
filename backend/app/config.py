@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     data_dir: Path = Path("./data")
     media_dir: Path = Path("./data/media")
     backup_dir: Path = Path("./data/backups")
+    # Copia de seguridad diaria automática (un .zip con datos e imágenes).
+    auto_backup_enabled: bool = True
+    auto_backup_hour_utc: int = 3
+    backup_keep_days: int = 30
 
     # PostgreSQL: se usan para componer la URL de conexión de forma segura.
     # IMPORTANTE: nunca se construye la URL concatenando la contraseña, porque

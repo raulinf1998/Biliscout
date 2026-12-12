@@ -36,43 +36,20 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api/, /^\/media/],
         runtimeCaching: [
           {
-            // Fichas, listas y ajustes: primero red, y si falla, caché.
+            // IMPORTANTE: la API y las fotos NO se guardan en el navegador.
+            // Si no hay red, la app avisa; no sirve datos viejos desde caché.
             urlPattern: ({ url }) => url.pathname.startsWith("/api/"),
-            handler: "NetworkFirst",
-            options: {
-              cacheName: "biliscout-api",
-              networkTimeoutSeconds: 8,
-              expiration: { maxEntries: 400, maxAgeSeconds: 60 * 60 * 24 * 30 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
+            handler: "NetworkOnly",
           },
           {
-            // Imágenes del servidor: cache-first (no cambian de URL).
             urlPattern: ({ url }) => url.pathname.startsWith("/media/"),
-            handler: "CacheFirst",
-            options: {
-              cacheName: "biliscout-media",
-              expiration: { maxEntries: 800, maxAgeSeconds: 60 * 60 * 24 * 365 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
+            handler: "NetworkOnly",
           },
           {
-            // Teselas del mapa: cacheadas para consultar mapas ya vistos offline.
-            urlPattern: ({ url }) => /tile\.openstreetmap\.org$/.test(url.hostname),
-            handler: "CacheFirst",
-            options: {
-              cacheName: "biliscout-tiles",
-              expiration: { maxEntries: 3000, maxAgeSeconds: 60 * 60 * 24 * 90 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-          {
-            urlPattern: ({ url }) => url.hostname.includes("fonts.g"),
-            handler: "StaleWhileRevalidate",
-            options: {
-              cacheName: "biliscout-fonts",
-              expiration: { maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 * 365 },
-            },
+            // Solo la carcasa de la app (HTML/JS/CSS) para que abra sin red.
+            urlPattern: ({ request }) => request.destination === "document",
+            handler: "NetworkFirst",
+            options: { cacheName: "biliscout-shell", networkTimeoutSeconds: 5 },
           },
         ],
       },

@@ -1,13 +1,28 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  Moon, Sun, Download, Database, Image, ShieldCheck, Wifi, WifiOff, Trash2,
+  Moon, Sun, Download, Database, ShieldCheck, Wifi, WifiOff, Trash2,
   ExternalLink, Server, RefreshCw, Info, HardDriveDownload, KeyRound, CheckCircle2, XCircle,
+  ArchiveRestore, Upload,
 } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import { useTheme } from "../hooks/useTheme";
 import { usePendingSync } from "../hooks/useSyncStatus";
-import { clearCache } from "../lib/offline";
+import { clearCache, wipeBrowserStorage } from "../lib/offline";
 import { Notice, Modal, Field, Spinner } from "../components/ui";
+
+interface BackupInfo {
+  name: string;
+  size_bytes: number;
+  created_at: string;
+}
+
+interface BackupStatus {
+  backup_dir: string;
+  count: number;
+  latest: BackupInfo | null;
+  backups: BackupInfo[];
+  automatic: { enabled: boolean; keep_days: number; hour_utc: number } | null;
+}
 
 interface SettingsPayload {
   app: { name: string; version: string };
@@ -61,8 +76,17 @@ export function SettingsPage() {
     }
   };
 
+  // Copias de seguridad que ya hay en el servidor.
+  const [backups, setBackups] = useState<BackupStatus | null>(null);
+  const loadBackups = () => {
+    api.get<BackupStatus>("/api/backup").then(setBackups).catch(() => setBackups(null));
+  };
+  const lastBackup = backups?.latest ?? null;
+  const autoBackup = backups?.automatic ?? null;
+
   useEffect(() => {
     api.get<SettingsPayload>("/api/settings").then(setData).catch(() => setData(null));
+    loadBackups();
   }, []);
 
   if (!data) return <Spinner label="Cargando ajustes…" />;
@@ -141,7 +165,7 @@ export function SettingsPage() {
             )}
             <div className="row gap-8" style={{ fontSize: 12 }}>
               {navigator.onLine ? <Wifi size={13} /> : <WifiOff size={13} />}
-              <span className="muted">{navigator.onLine ? "Conectado a la red" : "Sin conexión — trabajando offline"}</span>
+              <span className="muted">{navigator.onLine ? "Conectado a la red" : "Sin conexión — los datos siguen en el servidor"}</span>
             </div>
           </div>
         </section>
@@ -156,29 +180,60 @@ export function SettingsPage() {
           </p>
           <div className="stack gap-10">
             <BackupRow
-              icon={<Download size={15} />}
-              title="Exportar datos (JSON)"
-              desc="Especies, descubrimientos, listas y metadatos de imágenes."
-              action={<button className="btn btn-sm btn-outline" onClick={() => download("/api/export", "biliscout-datos.json")}>Descargar</button>}
+              icon={<Database size={15} />}
+              title="Copia completa (un solo archivo)"
+              desc="Datos + todas las imágenes en un .zip que se puede volver a importar aquí mismo."
+              action={<BackupNowButton onDone={loadBackups} />}
             />
             <BackupRow
-              icon={<Image size={15} />}
-              title="Copia de imágenes (ZIP)"
-              desc="Todas las ilustraciones y fotografías en un archivo."
-              action={<button className="btn btn-sm btn-outline" onClick={() => download("/api/backup/images", "biliscout-imagenes.zip")}>Descargar</button>}
+              icon={<Download size={15} />}
+              title="Descargar la última copia"
+              desc={lastBackup ? `${lastBackup.name} · ${formatBytes(lastBackup.size_bytes)}` : "Todavía no hay ninguna copia."}
+              action={
+                <button
+                  className="btn btn-sm btn-outline"
+                  disabled={!lastBackup}
+                  onClick={() => download("/api/backup/latest", lastBackup?.name || "biliscout-copia.zip")}
+                >
+                  Descargar
+                </button>
+              }
+            />
+            <BackupRow
+              icon={<ArchiveRestore size={15} />}
+              title="Importar una copia"
+              desc="Restaura un .zip de Biliscout sin borrar lo que ya tienes: añade o actualiza."
+              action={<ImportButton onDone={loadBackups} />}
             />
             <BackupRow
               icon={<HardDriveDownload size={15} />}
-              title="Copia de PostgreSQL"
+              title="Copia del PostgreSQL (avanzado)"
               desc="Instrucciones para pg_dump desde tu servidor."
               action={<InstructionsButton />}
             />
+            <BackupRow
+              icon={<Download size={15} />}
+              title="Exportar solo datos (JSON)"
+              desc="Para auditar o migrar: especies y descubrimientos, sin imágenes."
+              action={<button className="btn btn-sm btn-ghost" onClick={() => download("/api/export", "biliscout-datos.json")}>Descargar</button>}
+            />
           </div>
-          <div style={{ marginTop: 16 }}>
+
+          <div style={{ marginTop: 14 }} className="tiny muted">
+            {autoBackup ? (
+              <>
+                Copia automática <strong>una vez al día</strong> en el propio servidor
+                {lastBackup && ` · última: ${new Date(lastBackup.created_at).toLocaleString("es-ES")}`}
+                {autoBackup.keep_days > 0 && ` · se guardan ${autoBackup.keep_days} días`}.
+              </>
+            ) : (
+              <>La copia automática está desactivada (AUTO_BACKUP_ENABLED=false).</>
+            )}
+          </div>
+          <div style={{ marginTop: 10 }}>
             <Notice>
-              Rutas en el servidor: datos en <code className="mono">{data.data_dir}</code>, imágenes en
-              el volumen <code className="mono">./data/media</code>. Copia esa carpeta con rsync para
-              respaldar las imágenes.
+              Las copias se guardan en <code className="mono">{data.backup_dir}</code> del servidor, en
+              un único archivo por día. Importar una copia nunca borra datos: solo añade o actualiza.
             </Notice>
           </div>
         </section>
@@ -331,26 +386,31 @@ export function SettingsPage() {
           </div>
         </section>
 
-        {/* caché offline */}
+        {/* almacenamiento: nada en el navegador */}
         <section className="card card-pad">
-          <div className="panel-title" style={{ marginBottom: 16 }}>Datos locales (offline)</div>
-          <div className="row-between">
-            <div>
-              <div style={{ fontSize: 13.5, fontWeight: 600 }}>Caché de fichas</div>
-              <div className="muted" style={{ fontSize: 12 }}>
-                Guarda las fichas consultadas para leerlas sin conexión. Borrarla no elimina datos del
-                servidor.
-              </div>
+          <div className="panel-title" style={{ marginBottom: 6 }}>
+            <span className="row gap-8"><Server size={15} style={{ color: "var(--accent)" }} /> Dónde se guardan tus datos</span>
+          </div>
+          <p className="muted" style={{ fontSize: 12.5, marginBottom: 12 }}>
+            <strong>Todo se guarda en tu servidor</strong>: las fotos, las ilustraciones y las fichas.
+            El navegador no guarda ninguna imagen ni base de datos local. Si abres la app en otro
+            dispositivo, verás lo mismo, porque se lee del servidor.
+          </p>
+          <div className="row-between gap-10">
+            <div className="mono tiny" style={{ opacity: 0.8 }}>
+              Fotos e ilustraciones: {data.data_dir}/media · Copias: {data.backup_dir}
             </div>
             <button
               className="btn btn-sm btn-outline"
               onClick={async () => {
                 await clearCache();
+                await wipeBrowserStorage();
                 setCleared(true);
                 setTimeout(() => setCleared(false), 2500);
               }}
+              title="Borra cualquier resto de la app en este navegador. No toca el servidor."
             >
-              <Trash2 size={13} /> {cleared ? "Borrada" : "Vaciar caché"}
+              <Trash2 size={13} /> {cleared ? "Limpio" : "Limpiar este navegador"}
             </button>
           </div>
         </section>
@@ -430,5 +490,101 @@ function InstructionsButton() {
         )}
       </Modal>
     </>
+  );
+}
+
+
+function formatBytes(bytes: number) {
+  if (bytes > 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GB`;
+  if (bytes > 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} kB`;
+}
+
+/** Crea una copia completa al momento (datos + imágenes en un .zip). */
+function BackupNowButton({ onDone }: { onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    setMsg(null);
+    try {
+      const res = await api.post<{ name: string; size_bytes: number }>("/api/backup");
+      setMsg(`Copia creada: ${res.name} (${formatBytes(res.size_bytes)})`);
+      onDone();
+    } catch (e) {
+      setError((e as ApiError).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="stack gap-4" style={{ alignItems: "flex-end" }}>
+      <button className="btn btn-sm btn-primary" onClick={run} disabled={busy}>
+        {busy ? "Creando…" : "Crear copia ahora"}
+      </button>
+      {msg && <span className="tiny" style={{ color: "var(--accent)" }}>{msg}</span>}
+      {error && <span className="tiny" style={{ color: "var(--danger)" }}>{error}</span>}
+    </div>
+  );
+}
+
+/**
+ * Importa un `.zip` de copia de seguridad.
+ *
+ * Se sube tal cual al servidor, que añade/actualiza sin borrar nada. Antes de
+ * empezar se pide confirmación: es una operación que toca muchos datos.
+ */
+function ImportButton({ onDone }: { onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+
+  const send = async (file: File) => {
+    if (!confirm(`¿Importar «${file.name}»? Se añadirán o actualizarán los datos que contenga; no se borra nada de lo que ya tienes.`)) return;
+    setBusy(true);
+    setError(null);
+    setMsg(null);
+    const form = new FormData();
+    form.append("file", file, file.name);
+    try {
+      const res = await api.uploadWithProgress<{ report: Record<string, number> }>(
+        "/api/backup/import",
+        form,
+      );
+      const r = res.report || {};
+      setMsg(
+        `Importado: ${r.species_created ?? 0} especies nuevas, ${r.discoveries_created ?? 0} ` +
+          `descubrimientos, ${r.media_restored ?? 0} imágenes recuperadas.`,
+      );
+      onDone();
+    } catch (e) {
+      setError((e as ApiError).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="stack gap-4" style={{ alignItems: "flex-end" }}>
+      <input
+        ref={input}
+        type="file"
+        accept=".zip,application/zip"
+        style={{ display: "none" }}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (file) void send(file);
+        }}
+      />
+      <button className="btn btn-sm btn-outline" onClick={() => input.current?.click()} disabled={busy}>
+        <Upload size={13} /> {busy ? "Importando…" : "Elegir archivo"}
+      </button>
+      {msg && <span className="tiny" style={{ color: "var(--accent)", textAlign: "right" }}>{msg}</span>}
+      {error && <span className="tiny" style={{ color: "var(--danger)" }}>{error}</span>}
+    </div>
   );
 }

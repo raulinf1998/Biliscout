@@ -56,6 +56,10 @@ services:
       DATA_DIR: /app/data
       MEDIA_DIR: /app/data/media
       BACKUP_DIR: /app/data/backups
+      # Copia diaria en un único .zip reimportable (dentro del backend).
+      AUTO_BACKUP_ENABLED: ${AUTO_BACKUP_ENABLED:-true}
+      AUTO_BACKUP_HOUR_UTC: ${AUTO_BACKUP_HOUR_UTC:-3}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-30}
       APP_NAME: ${APP_NAME:-Biliscout}
       API_TOKEN: ${API_TOKEN:-}
       CORS_ORIGINS: ${CORS_ORIGINS:-*}

@@ -127,34 +127,36 @@ export const WIDE: Layout = {
 };
 
 // --------------------------------------------------------------- maqueta alta
-// Pensada para el móvil: lienzo estrecho y alto ocupando todo el ancho.
-const TALL_H = 880;
+// Pensada para el móvil: lienzo ESTRECHO (440 px de ancho) para que, al
+// estirarlo al ancho de la pantalla, casi no queden bandas vacías y cada ave
+// ocupe ~1/4 del ancho. Antes el móvil reutilizaba el lienzo ancho (1000×620):
+// cabía todo, pero las imágenes quedaban minúsculas en el centro.
+const TALL_H = 810;
 export const TALL: Layout = {
-  w: 640,
+  w: 440,
   h: TALL_H,
-  radius: { canopy: 58, branch: 52, ground: 46 },
-  canopy: { cx: 320, cy: 270, rx: 225, ry: 158 },
-  branchY: 430,
-  left: [316, 560, 268, 530, 220, 500, 118, 470],
-  right: [316, 530, 372, 500, 424, 470, 522, 440],
-  trunk: { baseX: 320, baseY: 690, topY: 436, width: 26 },
-  groundLine: { y: 700, x0: 24, x1: 616, lift: 26 },
+  radius: { canopy: 64, branch: 56, ground: 44 },
+  canopy: { cx: 220, cy: 205, rx: 170, ry: 120 },
+  branchY: 405,
+  left: [218, 485, 186, 457, 150, 431, 78, 405],
+  right: [218, 457, 254, 431, 290, 405, 362, 381],
+  trunk: { baseX: 220, baseY: 672, topY: 411, width: 20 },
+  groundLine: { y: 676, x0: 14, x1: 426, lift: 20 },
+  // 4 huecos en la copa + 6 en las ramas = 10 aves a tamaño grande.
   canopySlots: [
-    { x: 265, y: 140 },
-    { x: 375, y: 140 },
-    { x: 193, y: 244 },
-    { x: 320, y: 244 },
-    { x: 447, y: 244 },
-    { x: 208, y: 348 },
-    { x: 432, y: 348 },
+    { x: 220, y: 95 },
+    { x: 139, y: 205 },
+    { x: 301, y: 205 },
+    { x: 220, y: 315 },
   ],
   branchCount: 3,
+  // Suelo: 4 + 5, de borde a borde del lienzo.
   groundSlots: (() => {
     const out: { x: number; y: number }[] = [];
     for (let row = 0; row < 2; row++) {
-      const cols = row === 0 ? 5 : 4;
+      const cols = row === 0 ? 4 : 5;
       for (let col = 0; col < cols; col++) {
-        out.push({ x: 86 + ((col + 0.5) / cols) * 468, y: 728 + row * 78 });
+        out.push({ x: (440 / (cols + 1)) * (col + 1), y: 680 + row * 80 });
       }
     }
     return out;

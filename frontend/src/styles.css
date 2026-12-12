@@ -680,13 +680,16 @@ input, select, textarea, button { max-width: 100%; }
   /* En el móvil el dibujo ocupa el ancho completo de la PANTALLA: la tarjeta
      pierde márgenes y borde para que el árbol no sea una miniatura. */
   .tree-card {
-    margin-left: -12px;
-    margin-right: -12px;
+    /* De borde a borde de la pantalla: el árbol no puede ser una miniatura. */
+    margin-left: -18px;
+    margin-right: -18px;
     border-radius: 0;
     border-left: none;
     border-right: none;
+    box-shadow: none;
   }
   .tree-card .row-between { padding: 14px 16px 0 !important; }
-  .tree-stage { padding: 6px 6px 12px; }
+  /* Sin relleno lateral: el SVG ocupa los 100 % del ancho del teléfono. */
+  .tree-stage { padding: 4px 0 10px; }
 }
 .tree-probe { width: 100%; height: 0; }

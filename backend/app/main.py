@@ -82,8 +82,15 @@ async def lifespan(app: FastAPI):  # noqa: ARG001
     Path(settings.media_dir).mkdir(parents=True, exist_ok=True)
     Path(settings.backup_dir).mkdir(parents=True, exist_ok=True)
     bootstrap()
+    # Copia de seguridad diaria en segundo plano (un .zip reimportable).
+    from .services import scheduler
+
+    scheduler.start()
     log.info("Biliscout listo (v%s)", settings.app_version)
-    yield
+    try:
+        yield
+    finally:
+        await scheduler.stop()
 
 
 app = FastAPI(

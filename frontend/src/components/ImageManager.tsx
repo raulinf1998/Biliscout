@@ -445,18 +445,15 @@ export function ImageManager({
                 onSex={(s) => setSex(img.id, s)}
                 onKind={(k) => setKind(img.id, k)}
                 onRemove={() => remove(img.id)}
+                // Con macho y hembra hay que poder elegir cuál sale fuera, pero
+                // sin añadir texto: solo una estrella.
+                onPrimary={
+                  illustrations.length > 1 && !img.is_primary
+                    ? () => api.post(`/api/images/${img.id}/primary`).then(onChanged)
+                    : undefined
+                }
+                isChosen={illustrations.length > 1 && img.is_primary}
               />
-              {/* Con macho y hembra, hay que poder elegir cuál se ve fuera. */}
-              {illustrations.length > 1 && (
-                <button
-                  className={`chip ${img.is_primary ? "active" : ""}`}
-                  style={{ fontSize: 10.5 }}
-                  onClick={() => api.post(`/api/images/${img.id}/primary`).then(onChanged)}
-                  title="Elegir cuál se muestra en el árbol y en la Pokédex"
-                >
-                  <Star size={10} /> {img.is_primary ? "Principal" : "Usar esta"}
-                </button>
-              )}
             </div>
           ))}
         </div>
@@ -507,6 +504,7 @@ function ImageCard({
   onKind,
   onRemove,
   onPrimary,
+  isChosen,
 }: {
   img: ImageAsset;
   sexOptions?: boolean;
@@ -514,6 +512,7 @@ function ImageCard({
   onKind: (k: "illustration" | "personal") => void;
   onRemove: () => void;
   onPrimary?: () => void;
+  isChosen?: boolean;
 }) {
   return (
     <div className="stack gap-6">
@@ -545,12 +544,23 @@ function ImageCard({
           </Badge>
         </div>
         <div style={{ position: "absolute", bottom: 4, right: 4, display: "flex", gap: 4 }}>
+          {isChosen && (
+            // Sin texto: la estrella rellena ya indica cuál se ve en el árbol.
+            <span
+              className="btn btn-icon"
+              style={{ width: 24, height: 24, background: "rgba(0,0,0,.55)", border: "none", color: "#f4d58a" }}
+              title="Es la que se ve en el árbol y en la Pokédex"
+              aria-label="Ilustración elegida para el árbol"
+            >
+              <Star size={11} fill="currentColor" />
+            </span>
+          )}
           {onPrimary && (
             <button
               className="btn btn-icon"
               style={{ width: 24, height: 24, background: "rgba(0,0,0,.55)", border: "none", color: "#fff" }}
               onClick={onPrimary}
-              title="Marcar como foto principal"
+              title="Usar esta en el árbol y en la Pokédex"
             >
               <Star size={11} />
             </button>
