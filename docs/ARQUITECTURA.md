@@ -271,6 +271,29 @@ grandes y que no vuelva el `clipPath`.
 
 ---
 
+### La tarjeta «Vitrina» (Pokédex)
+
+La lista de la Pokédex usa una tarjeta sin caja: la ilustración flota sobre un
+plinto del color de la especie y debajo solo quedan el nombre, el nombre
+científico y la rareza.
+
+- **Nunca se recorta una ilustración**: `object-fit: contain` y `max-width: 88%`,
+  sin `clipPath`, sin aro y sin recorte circular. Antes iba con `cover` en una
+  caja 4:3, y por eso aparecían cabezas y patas cortadas.
+- **Solo las fotos van a sangre**: `/api/species` devuelve `primary_image_kind`
+  (`illustration` / `photo`) y la tarjeta decide con ese dato, no adivinando.
+- **El color del plinto** (`src/lib/accent.ts`) sale del nombre científico con un
+  hash mezclado: tonos de la paleta naturalista (salvia, oliva, ocre, arcilla,
+  vino), saturación ≤ 34 % y estable para la misma especie. Es decoración, no un
+  dato: el nombre científico siempre está escrito debajo.
+- Si la imagen no carga o no existe, se muestran las iniciales. Nunca se genera
+  ni se sustituye por una imagen de terceros.
+
+Lo vigila `src/__tests__/species-card.test.ts` (contain, sin `clipPath`, color
+estable y apagado, iniciales cuando falta la imagen).
+
+---
+
 ## 6. Rendimiento
 
 - Índices en `scientific_name`, `name_es`, `discovered`, `rarity_category`, fechas.
@@ -302,5 +325,5 @@ grandes y que no vuelva el `clipPath`.
 | Polígonos de distribución | GBIF no los da para todas las especies; eBird los tiene tras registro. Se dibujarán cuando haya fuente fiable. |
 | Migraciones Alembic | Solo si el esquema empieza a cambiar con datos reales. |
 | Edición de descubrimientos desde la UI | La API ya lo soporta (`PATCH /api/discoveries/{id}`); falta el formulario. |
-| Pruebas de UI automatizadas | 116 pruebas de backend + 36 de frontend (`npm test`) + `tsc` y build. No hay pruebas de render en navegador real. |
+| Pruebas de UI automatizadas | 116 pruebas de backend + 41 de frontend (`npm test`) + `tsc` y build. No hay pruebas de render en navegador real. |
 | Notificaciones de especies nuevas | Sin valor real sin fuente de avistamientos locales. |

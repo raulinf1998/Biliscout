@@ -404,4 +404,5 @@ def summary_dict(species: Species, image: ImageAsset | None, assessment=None) ->
         "tree_zone": species.tree_zone,
         "primary_image_url": url,
         "primary_thumb_url": thumb,
+        "primary_image_kind": image.kind if image else None,
     }

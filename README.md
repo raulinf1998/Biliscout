@@ -129,6 +129,13 @@ Un único puerto publicado (`8080`). nginx sirve la PWA y hace de proxy inverso,
 - Búsqueda y filtros por texto, grupo, familia, rareza, estado y orden.
 - Edición completa de cualquier campo; borrado con limpieza de ficheros.
 
+### Tarjeta «Vitrina» de la Pokédex
+- La lista de especies ya **no recorta las ilustraciones**: la imagen se ve
+  entera, sin aro ni marco, sobre un plinto del color de la especie (tonos
+  naturales sacados del nombre científico, nunca de la imagen).
+- Solo las **fotos** reales van a sangre; las ilustraciones, nunca.
+- Si falta la imagen, se muestran las iniciales.
+
 ### Incorporación de especies
 - **Búsqueda automática** en GBIF (+ eBird si hay clave) con vista previa
   *campo a campo*, avisos y lista de datos no disponibles.

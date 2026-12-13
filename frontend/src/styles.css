@@ -328,6 +328,131 @@ button { font-family: inherit; }
 .rarity-excepcional { background: var(--r-excepcional); }
 .rarity-none { background: var(--surface-3); color: var(--ink-3); }
 
+/* ---------------- Pokédex · tarjeta «Vitrina» ----------------
+   La ilustración flota sobre un plinto del color de la especie. Nunca se
+   recorta (contain) y no lleva aro, marco ni clipPath. */
+.species-plinth {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 4px 4px 0;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: inherit;
+  text-decoration: none;
+  transition: transform 0.22s var(--ease);
+}
+.species-plinth-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+}
+.species-plinth-stage::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: 12%;
+  right: 12%;
+  bottom: 6%;
+  height: 22%;
+  border-radius: 50%;
+  background: var(--accent-species, var(--surface-3));
+  opacity: 0.22;
+  filter: blur(14px);
+  transition: opacity 0.22s var(--ease), transform 0.22s var(--ease);
+}
+.species-plinth-img {
+  max-width: 88%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  transition: transform 0.26s var(--ease);
+  filter: drop-shadow(0 10px 16px rgba(30, 38, 28, 0.1));
+}
+.species-plinth-photo {
+  display: block;
+  object-fit: cover;
+  border-radius: var(--radius-lg);
+  transition: transform 0.26s var(--ease);
+  box-shadow: var(--shadow-sm);
+}
+.species-plinth-initials {
+  font-family: var(--font-display);
+  font-size: 44px;
+  letter-spacing: 0.02em;
+  color: var(--ink-4);
+}
+.species-plinth-lock {
+  position: absolute;
+  top: 2px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--glass);
+  color: var(--ink-3);
+  backdrop-filter: blur(6px);
+}
+.species-plinth-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 10px 8px 4px;
+  text-align: center;
+}
+.species-plinth-rule {
+  width: 34px;
+  height: 1px;
+  background: var(--line-strong);
+  margin-bottom: 6px;
+}
+.species-plinth-name {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.22;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+.species-plinth-sci {
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.species-plinth-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-species, var(--ink-4));
+  filter: brightness(0.86) saturate(1.1);
+}
+[data-theme="dark"] .species-plinth-meta { filter: none; }
+.species-plinth-meta .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.species-plinth:hover {
+  transform: translateY(-2px);
+}
+.species-plinth:hover .species-plinth-img {
+  transform: scale(1.04);
+}
+.species-plinth:hover .species-plinth-stage::before {
+  opacity: 0.34;
+  transform: scale(1.06);
+}
+
 .badge-outline { background: transparent; border: 1px solid var(--line-strong); color: var(--ink-3); }
 .badge-accent { background: var(--accent-soft); color: var(--accent); }
 

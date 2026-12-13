@@ -90,6 +90,8 @@ export interface SpeciesSummary {
   tree_zone?: "copa" | "ramas" | "suelo" | "agua" | "fondo" | null;
   primary_image_url: string | null;
   primary_thumb_url: string | null;
+  /** "illustration" o "photo": las ilustraciones no se recortan nunca. */
+  primary_image_kind?: string | null;
 }
 
 export interface SpeciesDetail extends SpeciesSummary {

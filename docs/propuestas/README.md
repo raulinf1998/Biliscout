@@ -14,6 +14,13 @@ Las seis propuestas comparten la misma base técnica: la ilustración va con
 `object-fit: contain` y un poco de aire, **nunca** recortada, sin aro ni
 `clipPath`. Lo que cambia es la presentación alrededor.
 
+## Pokédex — elegida: la 5 (Vitrina) ✅
+
+Implementada en `src/components/SpeciesCard.tsx` + `.species-plinth*` de
+`src/styles.css`. La ilustración va entera (`object-fit: contain`), sin aro,
+marco ni `clipPath`; solo las fotos reales van a sangre. El resto de propuestas
+queda abajo como referencia histórica.
+
 ## Pokédex — seis opciones
 
 | # | Nombre | Fichero | Qué la define | Cuándo conviene |
@@ -25,7 +32,7 @@ Las seis propuestas comparten la misma base técnica: la ilustración va con
 | 5 | Vitrina | `pokedex_5.png` | sin tarjeta: la ilustración flota con su sombra y solo queda el nombre | el más limpio y luminoso |
 | 6 | Fichero por grupos | `pokedex_6.png` | secciones por grupo animal, índice lateral de letras, fichas pequeñas | catálogo grande y ordenado |
 
-## Álbum — cuatro opciones
+## Álbum — siete opciones
 
 | # | Nombre | Fichero | Qué la define | Cuándo conviene |
 |---|---|---|---|---|
@@ -33,6 +40,9 @@ Las seis propuestas comparten la misma base técnica: la ilustración va con
 | B | Cromos | `album_b.png` | fotos pegadas con celo, algo giradas, fecha como sello | el más emocional |
 | C | Mapa de recuerdos | `album_c.png` | mapa arriba con chinchetas y tira de fotos del sitio elegido | viajes y varios lugares |
 | D | Hoja de contactos | `album_d.png` | miniaturas por mes, densidad alta, nombre al pasar el ratón | ver el año entero |
+| E | Estantería | `album_e.png` | fotos apoyadas en baldas de madera, como un mueble de recuerdos | el más cálido y doméstico |
+| F | Calendario | `album_f.png` | cuadrícula del mes, cada día con su recuerdo y los días vacíos en blanco | sales al campo muy a menudo |
+| G | Cromo coleccionable | `album_g.png` | anverso con foto y reverso con lugar, fecha, rareza y grupo en lista | te gusta el formato «ficha» |
 
 En el Álbum las **fotos reales** sí pueden ir a sangre (`cover`), porque son
 fotos; lo que no se recorta nunca es la **ilustración** cuando no hay foto.

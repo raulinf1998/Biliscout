@@ -298,8 +298,9 @@ export function Pokedex() {
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(212px, 1fr))",
-            gap: 16,
+            // Vitrina: menos columnas que antes para que la ilustración mande.
+            gridTemplateColumns: "repeat(auto-fill, minmax(196px, 1fr))",
+            gap: 22,
           }}
         >
           {data.items.map((s) => (

@@ -284,6 +284,8 @@ class SpeciesSummary(ORMModel):
     is_custom: bool = False
     primary_image_url: str | None = None
     primary_thumb_url: str | None = None
+    # "illustration" o "photo": la Pokédex no recorta nunca una ilustración.
+    primary_image_kind: str | None = None
 
 
 class SpeciesDetail(SpeciesSummary):
