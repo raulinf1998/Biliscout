@@ -8,27 +8,40 @@ trabajo). Sirven para elegir, no como referencia de píxeles exactos.
 En la Pokédex, la tarjeta (`src/components/SpeciesCard.tsx`) pinta la imagen con
 `object-fit: cover` en una caja de **4 / 3**. Las ilustraciones suelen ser
 cuadradas o más altas que anchas, así que `cover` **recorta** por arriba y por
-abajo: al animal le falta la cabeza, la cola o las patas. En el Álbum pasa algo
-parecido cuando el recuerdo no tiene foto y cae en la ilustración.
+abajo: al animal le falta la cabeza, la cola o las patas.
 
-## Pokédex
+Las seis propuestas comparten la misma base técnica: la ilustración va con
+`object-fit: contain` y un poco de aire, **nunca** recortada, sin aro ni
+`clipPath`. Lo que cambia es la presentación alrededor.
 
-| # | Nombre | Fichero |
-|---|---|---|
-| 1 | Escaparate (3 columnas, imagen entera sobre degradado) | `pokedex_1.png` |
-| 2 | Lámina de museo (tarjeta blanca, doble filete, serif centrado) | `pokedex_2.png` |
-| 3 | Hábitat difuminado (4 columnas, halo de color de la especie) | `pokedex_3.png` |
+## Pokédex — seis opciones
 
-Las tres comparten la misma base técnica: la ilustración va con
-`object-fit: contain` y `padding`, **nunca** recortada, sin aro ni `clipPath`.
-La diferencia es la presentación alrededor.
+| # | Nombre | Fichero | Qué la define | Cuándo conviene |
+|---|---|---|---|---|
+| 1 | Escaparate | `pokedex_1.png` | 3 columnas, ilustración grande sobre degradado que se funde con la tarjeta | equilibrio entre imagen y datos |
+| 2 | Lámina de museo | `pokedex_2.png` | tarjeta blanca, doble filete, nombre serif centrado, número de lámina | tono naturalista y elegante |
+| 3 | Hábitat difuminado | `pokedex_3.png` | 4 columnas, halo del color de la especie detrás del animal | ver muchas especies de golpe |
+| 4 | Cuaderno de campo | `pokedex_4.png` | 2 columnas, renglones, margen de libreta y sello «VISTA 2026» | prioriza datos y lectura |
+| 5 | Vitrina | `pokedex_5.png` | sin tarjeta: la ilustración flota con su sombra y solo queda el nombre | el más limpio y luminoso |
+| 6 | Fichero por grupos | `pokedex_6.png` | secciones por grupo animal, índice lateral de letras, fichas pequeñas | catálogo grande y ordenado |
 
-## Álbum
+## Álbum — cuatro opciones
 
-| # | Nombre | Fichero |
-|---|---|---|
-| A | Bitácora (línea de tiempo con fecha grande al margen) | `album_a.png` |
-| B | Cromos (fotos pegadas con celo, sello de fecha) | `album_b.png` |
+| # | Nombre | Fichero | Qué la define | Cuándo conviene |
+|---|---|---|---|---|
+| A | Bitácora | `album_a.png` | línea de tiempo por meses, fecha grande al margen, tarjeta ancha con nota | leer los recuerdos uno a uno |
+| B | Cromos | `album_b.png` | fotos pegadas con celo, algo giradas, fecha como sello | el más emocional |
+| C | Mapa de recuerdos | `album_c.png` | mapa arriba con chinchetas y tira de fotos del sitio elegido | viajes y varios lugares |
+| D | Hoja de contactos | `album_d.png` | miniaturas por mes, densidad alta, nombre al pasar el ratón | ver el año entero |
 
 En el Álbum las **fotos reales** sí pueden ir a sangre (`cover`), porque son
 fotos; lo que no se recorta nunca es la **ilustración** cuando no hay foto.
+
+## Combinaciones que funcionan bien
+
+- **1 + A**: la más continuista; la Pokédex mejora sin cambiar de tono y el
+  Álbum deja de parecerse a ella.
+- **5 + B**: la más personal; muy poca interfaz, todo el peso en los animales.
+- **3 + D**: la más «catálogo»; máxima densidad en las dos pestañas.
+- **2 + C**: la más cuidada; la Pokédex como láminas y el Álbum como mapa de
+  viajes.
