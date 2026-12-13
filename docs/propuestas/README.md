@@ -32,14 +32,20 @@ queda abajo como referencia histórica.
 | 5 | Vitrina | `pokedex_5.png` | sin tarjeta: la ilustración flota con su sombra y solo queda el nombre | el más limpio y luminoso |
 | 6 | Fichero por grupos | `pokedex_6.png` | secciones por grupo animal, índice lateral de letras, fichas pequeñas | catálogo grande y ordenado |
 
+## Álbum — elegidas C + D ✅
+
+Implementadas las dos en `src/pages/Album.tsx`, con un conmutador «Mapa / Hoja»
+en la cabecera que recuerda la última vista elegida. El resto queda como
+referencia.
+
 ## Álbum — siete opciones
 
 | # | Nombre | Fichero | Qué la define | Cuándo conviene |
 |---|---|---|---|---|
 | A | Bitácora | `album_a.png` | línea de tiempo por meses, fecha grande al margen, tarjeta ancha con nota | leer los recuerdos uno a uno |
 | B | Cromos | `album_b.png` | fotos pegadas con celo, algo giradas, fecha como sello | el más emocional |
-| C | Mapa de recuerdos | `album_c.png` | mapa arriba con chinchetas y tira de fotos del sitio elegido | viajes y varios lugares |
-| D | Hoja de contactos | `album_d.png` | miniaturas por mes, densidad alta, nombre al pasar el ratón | ver el año entero |
+| C ✅ | Mapa de recuerdos | `album_c.png` | mapa arriba con chinchetas y tira de fotos del sitio elegido | viajes y varios lugares |
+| D ✅ | Hoja de contactos | `album_d.png` | miniaturas por mes, densidad alta, nombre al pasar el ratón | ver el año entero |
 | E | Estantería | `album_e.png` | fotos apoyadas en baldas de madera, como un mueble de recuerdos | el más cálido y doméstico |
 | F | Calendario | `album_f.png` | cuadrícula del mes, cada día con su recuerdo y los días vacíos en blanco | sales al campo muy a menudo |
 | G | Cromo coleccionable | `album_g.png` | anverso con foto y reverso con lugar, fecha, rareza y grupo en lista | te gusta el formato «ficha» |

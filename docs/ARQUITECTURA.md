@@ -294,6 +294,37 @@ estable y apagado, iniciales cuando falta la imagen).
 
 ---
 
+### El Álbum: mapa de recuerdos y hoja de contactos
+
+`src/pages/Album.tsx` tiene **dos vistas** y un conmutador («Mapa» / «Hoja»)
+en la cabecera. La elegida se guarda en `localStorage` (`album.view`), así que
+se mantiene entre visitas; no es un dato de la colección, es una preferencia de
+pantalla.
+
+- **Mapa de recuerdos** (`album_c`): chinchetas agrupadas **por sitio**
+  (`groupBySpot`: localidad + región), con el número de recuerdos y su nombre.
+  Al tocar una chincheta se elige el sitio y la **tira** de debajo pasa a
+  enseñar solo sus recuerdos; «ver todos» la devuelve a todo. Los recuerdos sin
+  coordenadas **no se esconden**: se avisa de cuántos son y siguen en la hoja.
+- **Hoja de contactos** (`album_d`): todo el año de un vistazo, agrupado por
+  mes (`groupByMonth`), con el día en la esquina de cada miniatura y el nombre
+  y el lugar al pasar el ratón o al enfocar con el teclado.
+
+Regla de imagen, igual que en la Pokédex: **solo las fotos se recortan**
+(`cover`). Si el recuerdo no tiene foto y se enseña su ilustración, va entera
+(`contain`). La lógica está en `src/lib/album.ts` (`itemImage`), sin React ni
+Leaflet, para poder probarla con `vitest`.
+
+La fecha se escribe partiendo la cadena `YYYY-MM-DD` a mano (`longDate`) y no
+con `new Date(iso)`: una fecha sin hora se interpreta como UTC y en España el
+día se iba al anterior.
+
+Lo vigilan `src/__tests__/album.test.ts` (conmutador, memoria de la vista,
+agrupación por mes y por sitio, `contain` para ilustraciones y fecha sin
+desfase).
+
+---
+
 ## 6. Rendimiento
 
 - Índices en `scientific_name`, `name_es`, `discovered`, `rarity_category`, fechas.
@@ -325,5 +356,5 @@ estable y apagado, iniciales cuando falta la imagen).
 | Polígonos de distribución | GBIF no los da para todas las especies; eBird los tiene tras registro. Se dibujarán cuando haya fuente fiable. |
 | Migraciones Alembic | Solo si el esquema empieza a cambiar con datos reales. |
 | Edición de descubrimientos desde la UI | La API ya lo soporta (`PATCH /api/discoveries/{id}`); falta el formulario. |
-| Pruebas de UI automatizadas | 116 pruebas de backend + 41 de frontend (`npm test`) + `tsc` y build. No hay pruebas de render en navegador real. |
+| Pruebas de UI automatizadas | 116 pruebas de backend + 48 de frontend (`npm test`) + `tsc` y build. No hay pruebas de render en navegador real. |
 | Notificaciones de especies nuevas | Sin valor real sin fuente de avistamientos locales. |

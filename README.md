@@ -176,6 +176,14 @@ Un único puerto publicado (`8080`). nginx sirve la PWA y hace de proxy inverso,
 - Dos maquetas (ancha de escritorio y alta de móvil), sin solapes, sin recortar las
   imágenes y con las imágenes grandes incluso en el móvil.
 
+### Álbum con dos vistas
+- **Mapa de recuerdos**: chinchetas por sitio con el número de recuerdos; al
+  tocar una, la tira de fotos se filtra a ese lugar.
+- **Hoja de contactos**: el año entero de un vistazo, por meses y con el día de
+  cada recuerdo.
+- Un botón en la cabecera cambia de una a otra y **recuerda** la que elegiste.
+- Las fotos van a sangre; las ilustraciones, siempre enteras.
+
 ### Rareza
 - Motor en `services/rarity.py`: **regional (65 %) + global (35 %)**, con umbrales
   documentados y auditables sobre registros reales de GBIF.

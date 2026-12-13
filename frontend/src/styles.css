@@ -655,6 +655,115 @@ button { font-family: inherit; }
   box-shadow: 0 0 0 1px rgba(0,0,0,0.25), 0 2px 6px rgba(0,0,0,0.35);
 }
 
+/* ---------------- Álbum · mapa de recuerdos y hoja de contactos ---------------- */
+.view-switch {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.view-switch button {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 12px;
+  border: 0; border-radius: 999px;
+  background: transparent;
+  font-size: 12.5px; font-weight: 600; color: var(--ink-2);
+  cursor: pointer;
+  transition: background .16s var(--ease), color .16s var(--ease);
+  white-space: nowrap;
+}
+.view-switch button:hover { color: var(--ink); }
+.view-switch button.active { background: var(--accent); color: var(--accent-ink); }
+
+.album-map-wrap {
+  position: relative;
+  height: 430px;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.album-map-empty {
+  position: absolute; inset: 0; z-index: 500;
+  display: grid; place-items: center; padding: 24px; text-align: center;
+  background: var(--glass); backdrop-filter: blur(3px);
+  color: var(--ink-2);
+}
+
+.album-pin-wrap { background: none; border: none; }
+.album-pin {
+  position: relative;
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 8px 3px 3px;
+  border-radius: 999px;
+  background: rgba(251, 250, 246, .94);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-sm);
+  transform: translate(-9px, -9px);
+  white-space: nowrap;
+  transition: transform .16s var(--ease), box-shadow .16s var(--ease);
+}
+.album-pin-count {
+  display: grid; place-items: center;
+  width: 16px; height: 16px;
+  border-radius: 50%;
+  background: var(--accent-2);
+  color: #fff;
+  font-size: 9.5px; font-weight: 700;
+}
+.album-pin-name { font-size: 10.5px; font-weight: 600; color: var(--ink-2); }
+.album-pin.active { border-color: var(--accent); box-shadow: var(--shadow); transform: translate(-9px, -9px) scale(1.06); }
+.album-pin.active .album-pin-count { background: var(--accent); }
+
+.album-strip-head {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+  margin: 20px 0 10px;
+}
+.album-strip {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(150px, 176px);
+  gap: 12px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+  scroll-snap-type: x proximity;
+}
+.album-strip-card {
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 0;
+  border: 0; background: none;
+  text-align: left; color: inherit;
+  cursor: zoom-in;
+  scroll-snap-align: start;
+}
+.album-strip-media {
+  display: grid; place-items: center;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  transition: transform .18s var(--ease), box-shadow .18s var(--ease);
+}
+.album-strip-media img { width: 100%; height: 100%; display: block; }
+.album-strip-card:hover .album-strip-media { transform: translateY(-2px); box-shadow: var(--shadow-sm); }
+.album-strip-name { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.album-strip-date { font-size: 10.5px; color: var(--ink-4); }
+.album-strip-none {
+  display: grid; place-items: center;
+  width: 100%; height: 100%;
+  font-family: var(--font-display);
+  font-size: 22px;
+  color: var(--ink-4);
+}
+
+@media (max-width: 720px) {
+  .album-map-wrap { height: 320px; }
+  .album-strip { grid-auto-columns: minmax(132px, 44vw); }
+}
+
 /* ---------------- responsive ---------------- */
 .mobile-nav { display: none; }
 
