@@ -345,6 +345,13 @@ button { font-family: inherit; }
 .species-plinth-stage {
   position: relative;
   display: grid;
+  /* La fila tiene que ser DEFINIDA (minmax(0, 1fr)) para que el
+     `max-height: 100%` de la imagen se resuelva contra los 232px del
+     escenario. Con una fila `auto`, ese porcentaje es indefinido y el
+     navegador lo ignora: la ilustración se pinta a su tamaño natural y
+     desborda la tarjeta, superponiéndose con la siguiente (en móvil,
+     con la tarjeta a todo ancho, era muy visible). */
+  grid-template-rows: minmax(0, 1fr);
   place-items: center;
   isolation: isolate;
 }

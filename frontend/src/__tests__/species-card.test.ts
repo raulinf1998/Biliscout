@@ -42,6 +42,17 @@ describe("Pokédex · tarjeta Vitrina", () => {
     expect(src).not.toMatch(/generate_image|unsplash|placeholder\.com/i);
   });
 
+  it("la imagen no puede desbordar el escenario (en móvil se superponían)", () => {
+    // El escenario tiene altura fija (232px, en línea). La imagen se limita
+    // con `max-height: 100%`, pero ese porcentaje solo se resuelve si la fila
+    // del grid es definida: con una fila `auto` el navegador lo ignora y la
+    // ilustración se pinta a su tamaño natural, saliéndose de la tarjeta.
+    expect(css).toMatch(/\.species-plinth-stage\s*\{[^}]*grid-template-rows:\s*minmax\(0,\s*1fr\)/);
+    expect(css).toMatch(/\.species-plinth-img\s*\{[^}]*max-height:\s*100%/);
+    // Y el escenario tiene altura fija en el componente, no depende del contenido.
+    expect(src).toMatch(/species-plinth-stage" style=\{\{ height \}\}/);
+  });
+
   it("el color del plinto es estable y de la paleta naturalista", () => {
     const a = speciesAccent({ scientific_name: "Luscinia megarhynchos" });
     const b = speciesAccent({ scientific_name: "Luscinia megarhynchos" });

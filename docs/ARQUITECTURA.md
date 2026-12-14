@@ -279,7 +279,14 @@ científico y la rareza.
 
 - **Nunca se recorta una ilustración**: `object-fit: contain` y `max-width: 88%`,
   sin `clipPath`, sin aro y sin recorte circular. Antes iba con `cover` en una
-  caja 4:3, y por eso aparecían cabezas y patas cortadas.
+  caja 4:3, y por eso aparecían cabechas y patas cortadas.
+- **La imagen no puede salirse del escenario**: el escenario tiene altura fija
+  (232px) y la imagen se limita con `max-height: 100%`. Ese porcentaje solo se
+  resuelve si la fila del grid es definida, por eso el escenario usa
+  `grid-template-rows: minmax(0, 1fr)`. Con una fila `auto`, el porcentaje es
+  indefinido, el navegador lo ignora y la ilustración se pinta a su tamaño
+  natural, desbordando la tarjeta y superponiéndose con la siguiente (muy
+  visible en móvil, con la tarjeta a todo ancho).
 - **Solo las fotos van a sangre**: `/api/species` devuelve `primary_image_kind`
   (`illustration` / `photo`) y la tarjeta decide con ese dato, no adivinando.
 - **El color del plinto** (`src/lib/accent.ts`) sale del nombre científico con un
@@ -356,5 +363,5 @@ desfase).
 | Polígonos de distribución | GBIF no los da para todas las especies; eBird los tiene tras registro. Se dibujarán cuando haya fuente fiable. |
 | Migraciones Alembic | Solo si el esquema empieza a cambiar con datos reales. |
 | Edición de descubrimientos desde la UI | La API ya lo soporta (`PATCH /api/discoveries/{id}`); falta el formulario. |
-| Pruebas de UI automatizadas | 116 pruebas de backend + 48 de frontend (`npm test`) + `tsc` y build. No hay pruebas de render en navegador real. |
+| Pruebas de UI automatizadas | 116 pruebas de backend + 49 de frontend (`npm test`) + `tsc` y build. No hay pruebas de render en navegador real. |
 | Notificaciones de especies nuevas | Sin valor real sin fuente de avistamientos locales. |
